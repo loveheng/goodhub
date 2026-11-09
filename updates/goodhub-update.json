@@ -1,8 +1,8 @@
 {
-  "versionCode": 4017,
-  "versionName": "1.3.0",
+  "versionCode": 4018,
+  "versionName": "1.3.1",
   "applicationId": "com.zzh.goodhub",
-  "apkUrl": "https://r2.oklhj.eu.org/updates/goodhub/app-release-2017.apk",
-  "sha256": "f20231bfaa6cbb333a5caed95efaf8c299822bb219e187b2618e03436f889415",
-  "changelog": "v1.3.0：integration_test 联调层改造（通用接入解耦 R1–R4）+ SDK 0.6.0 升级（四工件发布链）+ ai/complete 收编轮收尾 + task-consume 常驻接线"
+  "apkUrl": "https://r2.oklhj.eu.org/updates/goodhub/app-release-2018.apk",
+  "sha256": "9b9ac472d1231e1607076916aaef2e79f8211dfd313b55da5e2c457647124ea3",
+  "changelog": "fix(release): release-r2.sh .env 只补缺不覆盖（CHANGELOG 调用方优先）+ v1.3.0(2017) 发布清单入库"
 }
