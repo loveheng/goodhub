@@ -31,4 +31,4 @@ last-merge: 2026-11-18
 - 断言面：向量 35 case（stream 10/hybrid 16/tool_accum 9）+ 源 golden 回归全绿；analyze 0 issue
 
 ## 断点
-- [断点] 下一步：G1 决策门待用户签字（机械判据三件全过：core 测试全绿 207+ case / 向量集 100% 通过 / 双客户端连桩对拍一致 pile 四族单副本逐位一致）——签字放行 P3 平台层（FGS/权限/自更新/资源中心归位，复用既有 Kotlin 件）；::auto 授权内
+- [断点] 下一步：P3｜2 第四件切片二——装配装饰器接线（语义源 lib/coordinator/hybrid_assembly.dart 140 行：assembleDefaultHybridEngine=ByokStore 生效位+密钥→engineFor 协议路由→FencedCloudEngine 围栏装饰（D1 单咽喉/D2 每 Run 装配）→HybridCloudEngine（cloud+onDevice=:engine AIDL 适配 sharedOnDeviceEngine+deviceToolFaceAllow 判据+deviceTierGate）；:app 既有 EngineServiceBridge/GenieSession 承载端侧槽）——已归位：ResourceStoreBridge/MemoryStoreBridge/UpdateBridge/ByokStoreBridge（:app mcpbridge，41 case 全绿，devlog 2026-11-19）；完成后 → P3｜3 平台层冒烟（P3 验收门）+ 记账断点；G1 已签字通过（commit ca93074）；::auto 授权内
