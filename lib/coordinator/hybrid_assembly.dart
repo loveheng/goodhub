@@ -81,7 +81,11 @@ Future<HybridCloudEngine> assembleDefaultHybridEngine({
           inner: engineFor(
             active,
             apiKey: key,
-            connectTimeout: ctrl.connectTimeout,
+            // debug 默认测试引擎放宽连接超时（5s 恒定打满误归传输超时；
+            // 真机实测 shell curl 0.15s 通而 Dart 连接 5s 不出）。
+            connectTimeout: active.id == ByokStore.kDebugDefaultProfile?.id
+                ? const Duration(seconds: 15)
+                : ctrl.connectTimeout,
           ),
           delegate: piiFenceDelegate,
           maskOverride: maskOverride,

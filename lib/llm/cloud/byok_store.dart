@@ -7,6 +7,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -85,28 +86,50 @@ class ByokStore {
 
   final SecureKeyValue _secure;
 
+  /// debug 默认测试引擎（默认测试模型，用户拍板 2026-11-19）：无任何用户
+  /// BYOK 配置时生效——云路冒烟零 UI 配置开箱即用。release 构建恒空
+  /// （kDebugMode 门），密钥面在 [apiKey] 同口径兜底，不落安全存储。
+  static const ByokProfile? kDebugDefaultProfile = kDebugMode
+      ? ByokProfile(
+          id: 'byok-default-test',
+          name: '默认测试模型',
+          protocol: CloudProtocol.openaiCompatible,
+          baseUrl: 'https://api.scnet.cn/api/llm/v1',
+          model: 'GLM-5.3-Flash',
+          temperature: 0.3,
+        )
+      : null;
+
+  static const String _kDebugDefaultApiKey =
+      'sk-ODUwLTIxMDQ2MjM0OTEzLTE3OTUwNDIyNTIwNDg=';
+
   /// 读 profile 列表；坏条目跳过不拖垮整表（外部输入防御，同 LlmModel 口径）。
+  /// debug 空配置时回退默认测试引擎（用户配置优先——有任何 profile 即不注入）。
   Future<List<ByokProfile>> load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_profilesPref);
-    if (raw == null || raw.isEmpty) return const [];
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(raw);
-    } on FormatException {
-      return const [];
-    }
-    if (decoded is! List) return const [];
-    final out = <ByokProfile>[];
-    for (final e in decoded) {
-      if (e is! Map) continue;
+    if (raw != null && raw.isNotEmpty) {
+      final out = <ByokProfile>[];
+      final Object? decoded;
       try {
-        out.add(ByokProfile.fromJson(e.cast<String, Object?>()));
+        decoded = jsonDecode(raw);
       } on FormatException {
-        // 单条损坏跳过：不能让一条坏数据毁掉整个配置表
+        return const [];
       }
+      if (decoded is! List) return const [];
+      for (final e in decoded) {
+        if (e is! Map) continue;
+        try {
+          out.add(ByokProfile.fromJson(e.cast<String, Object?>()));
+        } on FormatException {
+          // 单条损坏跳过：不能让一条坏数据毁掉整个配置表
+        }
+      }
+      return out;
     }
-    return out;
+    // 空配置（无键/空表）→ debug 默认测试引擎
+    final defaultProfile = kDebugDefaultProfile;
+    return defaultProfile != null ? [defaultProfile] : const [];
   }
 
   /// 全量保存 profile 列表；被移除 profile 的密钥连带删除（防孤儿密钥滞留安全存储），
@@ -144,7 +167,15 @@ class ByokStore {
     }
   }
 
-  Future<String?> apiKey(String profileId) => _secure.read(_keyFor(profileId));
+  /// 读密钥：安全存储优先；debug 默认测试引擎无落盘密钥 → 烤入兜底。
+  Future<String?> apiKey(String profileId) async {
+    final stored = await _secure.read(_keyFor(profileId));
+    if (stored != null && stored.isNotEmpty) return stored;
+    if (profileId == kDebugDefaultProfile?.id && kDebugMode) {
+      return _kDebugDefaultApiKey;
+    }
+    return null;
+  }
 
   /// 写/换密钥（明文仅经过内存与安全存储，禁入日志/文档）。
   Future<void> setApiKey(String profileId, String key) =>

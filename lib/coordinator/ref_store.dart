@@ -155,8 +155,8 @@ class RefStore {
     if (path == null) return entry.inlinePayload;
     final file = File(path);
     if (!await file.exists()) {
-      // UNCERTAIN: 文件在 TTL 内丢失（用户清缓存/外部清理）——按查无处理回 null，
-      // 走 C-2 isError 回填轨；高频复现再评估重建通道。
+      // (风险) 文件在 TTL 内丢失（用户清缓存/外部清理）——按查无处理回 null，
+      // 走 C-2 isError 回填轨；高频复现再评估重建通道。G2 清零转办（2026-11-19）。
       debugPrint('[DEGRADE] ref-store: spilled file missing mid-TTL: $path');
       _entries.remove(parsed.id);
       return null;
