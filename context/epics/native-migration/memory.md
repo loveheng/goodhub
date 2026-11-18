@@ -31,4 +31,5 @@ last-merge: 2026-11-18
 - 断言面：向量 35 case（stream 10/hybrid 16/tool_accum 9）+ 源 golden 回归全绿；analyze 0 issue
 
 ## 断点
-- [断点] 下一步：P3｜2 第四件切片二——装配装饰器接线（语义源 lib/coordinator/hybrid_assembly.dart 140 行：assembleDefaultHybridEngine=ByokStore 生效位+密钥→engineFor 协议路由→FencedCloudEngine 围栏装饰（D1 单咽喉/D2 每 Run 装配）→HybridCloudEngine（cloud+onDevice=:engine AIDL 适配 sharedOnDeviceEngine+deviceToolFaceAllow 判据+deviceTierGate）；:app 既有 EngineServiceBridge/GenieSession 承载端侧槽）——已归位：ResourceStoreBridge/MemoryStoreBridge/UpdateBridge/ByokStoreBridge（:app mcpbridge，41 case 全绿，devlog 2026-11-19）；完成后 → P3｜3 平台层冒烟（P3 验收门）+ 记账断点；G1 已签字通过（commit ca93074）；::auto 授权内
+- [断点] 下一步：P4 只发布规范级（G2 已通过、Dart 绝对只读生效）；观察项挂账：聊天页 transcript 红色坏块、GenieX 首装载 fingerprint drifted 瞬时误判
+- [G2 签字] 2026-11-19 用户签字通过（机械判据四项全绿：测试/向量集 + UNCERTAIN 清零 + 像素基线同态对比四屏 ≤0.42%、drawer/settings 超标项掩码定性为内容态差异 + release(4018) 冒烟 FATAL=0）。**Dart 绝对只读单向阀自此生效**：lib/ 冻结为只读参考面，混态不对外发布；后续走 P4（只发布规范级）/P5 收口

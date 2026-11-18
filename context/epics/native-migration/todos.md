@@ -72,3 +72,8 @@ epic: native-migration
 - [x] [2026-11-18] (文档) P1｜1 三层抽纯链盘点·机械底数：import 渗透探针（flutter/dart:io/dart:ui/shared_preferences）+ 传递闭包 BFS → 124 文件中传递干净 52 文件 / 9067 行（coordinator 24 文件 5134 行、llm 18 文件 2730 行、mcp 10 文件 1203 行，清单见本轮 devlog）；语义分批与 :core:* 模块切分待定稿 (once) (src: ai)
 
 - [x] [2026-11-18] (测试) P0｜4 流式向量基建：事件流重放格式定稿（op=replay：rules 节/engineScript/engine done 事件/executorResults/expect{snapshot,engineCalls,breakerReports}）+ 生成器（tool/golden/gen_stream_replay_vectors.dart，全常量幂等）/执行器骨架（test/golden/golden_stream_replay_test.dart，假引擎/执行器/delegate 与源测试同构）；镜像 agent_loop_golden 四切片逐字核对，发现并补钉 Reject breakerReports=0 / Watchdog breakerReports=1 计数断言；4/4 绿 (src: ai)
+
+## G2 清零转办（2026-11-19，UNCERTAIN → (风险)）
+- (风险) ref-store TTL 内 spilled 文件丢失按查无处理（lib/coordinator/ref_store.dart + :core RefStoreCore.kt 镜像）——高频复现再评估重建通道
+- (风险) geniex 管线 create 阶段不可取消，中止无效时进程仍可能被 SIGKILL（EngineService.startLoadMemMonitor）——以 availMem 日志证据链定装载存活阈值
+- (风险) LiteRT-LM enableResponseFormat/ConversationConfig.responseFormat SDK 语义未在 :engine 换线后真机实证（LiteRtLmRunner）——真机批次复验，解码失败显式归因
