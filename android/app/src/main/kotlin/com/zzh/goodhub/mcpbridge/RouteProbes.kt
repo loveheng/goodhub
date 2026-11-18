@@ -61,6 +61,7 @@ object RouteProbes {
         residentTicketModelId: (() -> String?)? = null,
         availMemProbe: (() -> Int?)? = null,
         quotaChecker: (() -> Boolean)? = null,
+        promptBuilder: ((ModelOption) -> RouteProbes.DevicePrompt)? = null,
     ): Probes {
         // —— 物理断网探测（异常视作在线：朝向更丰富路径，P2-1 口径）——
         var offline = false
@@ -135,6 +136,15 @@ object RouteProbes {
             }
         }
         val quotaExceeded = onDeviceMounted && (quotaChecker?.invoke() ?: false)
+        // —— 端侧载荷构造单源（buildDevicePrompt，禁二次估法）：窗口准入
+        //（S14c inputEstimateTokens）与 P1-5 超窗预检必须复用本结果——按裁剪前
+        // 原始消息全量估算会误判超窗（真机：1B bundle 每轮误拒）。构造器缺席
+        // = 双未知不拦口径（preparedPrompt null）。
+        val preparedPrompt = if (selectedModel != null && promptBuilder != null) {
+            promptBuilder(selectedModel)
+        } else {
+            null
+        }
         return Probes(
             offline = offline,
             gate = gate,
@@ -144,7 +154,7 @@ object RouteProbes {
             foreground = foreground,
             subject = subject,
             selectedModel = selectedModel,
-            preparedPrompt = null, // prompt 构造面（history policy 裁剪）随端侧 prompt builder 接线落位
+            preparedPrompt = preparedPrompt,
             residentMatched = residentMatched,
             availMemBytes = availMemBytes,
             quotaExceeded = quotaExceeded,

@@ -31,9 +31,23 @@ interface SharedFaceMirror {
     fun removeProgressListener(listener: ProgressCallback)
 }
 
-/** 挂载 face 镜像（McpToolFace 对位的最小能力集）。 */
-interface MountedFaceMirror {
-    fun closeClient()
+/**
+ * 挂载 face 镜像（McpToolFace 对位的最小能力集）。
+ *
+ * Extend-Contract（native-migration P3 装配终接线）：cancel/摘监听两端口对齐
+ * [FaceMirror]（abort 遍历全部 face 契约的结构前提）——挂载层尚未持有连接级
+ * 取消能力（住 McpConnectionCore），默认闭合；平台生产 face 落位时覆写。
+ */
+interface MountedFaceMirror : FaceMirror {
+    override fun closeClient()
+
+    override fun cancelActiveRequest(reason: String) {
+        // 挂载层无连接级取消能力——生产 face 落位时覆写（扩面不缩语义）。
+    }
+
+    override fun removeProgressListener(listener: ProgressCallback) {
+        // 借用面摘监听由 [MountAssembler.borrowedListeners] 统一承载。
+    }
 }
 
 /** 通告口（TrackNote 对位；danger=true = 错误卡）。 */
@@ -122,11 +136,15 @@ class MountAssembler(
         }
     }
 
+    /** 借用面 serverId（Contract 件：不入 assembly faces——close 不关、abort 不取消）。 */
+    val borrowedServerIds = mutableSetOf<String>()
+
     private fun borrowShared(serverId: String, summary: String, shared: SharedFaceMirror): Boolean {
         if (!shared.hasCachedTools()) shared.refreshTools()
         val listener = ProgressCallback { _, _, _, _ -> }
         shared.addProgressListener(listener)
         borrowedListeners[shared] = listener
+        borrowedServerIds.add(serverId)
         faces[serverId] = object : MountedFaceMirror {
             override fun closeClient() {
                 // 借用面不关：client 归共享能力源所有，源侧统一管理释放

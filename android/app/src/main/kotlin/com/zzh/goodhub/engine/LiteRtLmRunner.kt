@@ -303,9 +303,10 @@ class LiteRtLmRunner(private val context: Context) : OnDeviceRunner {
         // （user→USER / assistant→MODEL）；末轮 → sendMessage 触发生成。
         val systemTurn = turns.firstOrNull { it.role == "system" }
         // S17b（D4 前提）：约束解码规格 → ResponseFormat（SDK 0.18.1）。
-        // UNCERTAIN: enableResponseFormat + ConversationConfig.responseFormat 的
+        // (风险): enableResponseFormat + ConversationConfig.responseFormat 的
         // SDK 语义未在 :engine 换线后真机实证（2026-10-11 实证出自旧裸机桥路径）
         // ——接入按 API 面直传，真机批次复验；解码失败显式归因（K15 禁截断）。
+        // G2 清零转办（2026-11-19）。
         val responseFormat = responseFormatValue?.takeIf { it.isNotEmpty() }
             ?.let { v ->
                 when (responseFormatType) {

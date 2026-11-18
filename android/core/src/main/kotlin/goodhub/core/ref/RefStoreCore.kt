@@ -124,7 +124,8 @@ class RefStoreCore(
         }
         val path = entry.filePath ?: return entry.inlinePayload
         if (!storage.exists(path)) {
-            // UNCERTAIN: 文件在 TTL 内丢失（用户清缓存/外部清理）——按查无处理回
+            // (风险) 文件在 TTL 内丢失（用户清缓存/外部清理）——按查无处理回
+            // null，走 isError 回填轨。G2 清零转办（2026-11-19）。
             // null，走 C-2 isError 回填轨；高频复现再评估重建通道。
             entries.remove(parsed.second)
             return null

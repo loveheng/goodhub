@@ -17,6 +17,8 @@ class DeviceLeg(
     private val cloud: CloudLlmEngineFace?,
     private val device: DeviceEngineFace,
     private val readSelectedModel: () -> RouteProbes.ModelOption?,
+    /** 端侧载荷构造单源注入位（buildDevicePrompt 对位；null = 仅主入口 prompt 复用）。 */
+    private val devicePromptOf: ((CloudChatRequest) -> RouteProbes.DevicePrompt)? = null,
 ) : DeviceLegFace {
 
     /** 端侧引擎最小面（生成流 + 取消 + 失败归因，Dart OnDeviceLlmEngine 镜像）。 */
@@ -38,8 +40,15 @@ class DeviceLeg(
     /** DispatchProfile 坏后端记账原因（§7 写入单点消费）。 */
     enum class BackendReason { zeroOutput, crash }
 
-    override fun send(request: CloudChatRequest, reason: String): List<CloudStreamEvent> = try {
-        sendInternal(request, reason)
+    override fun send(request: CloudChatRequest, reason: String): List<CloudStreamEvent> =
+        send(request, reason, prompt = null)
+
+    fun send(
+        request: CloudChatRequest,
+        reason: String,
+        prompt: RouteProbes.DevicePrompt?,
+    ): List<CloudStreamEvent> = try {
+        sendInternal(request, reason, prompt)
     } catch (e: OnDeviceContextOverflowException) {
         // P1-5 拒绝路径（「拒绝优先」）：超窗 = 可自愈（换云端产出），不进运行时
         // 坏后端记账（超窗是请求形状问题，非设备/后端缺陷）。
@@ -63,18 +72,40 @@ class DeviceLeg(
         cloudLeg.send(cloud, request, allowDeviceFallback = false)
     }
 
-    private fun sendInternal(request: CloudChatRequest, reason: String): List<CloudStreamEvent> {
+    private fun sendInternal(
+        request: CloudChatRequest,
+        reason: String,
+        prompt: RouteProbes.DevicePrompt?,
+    ): List<CloudStreamEvent> {
         val out = mutableListOf<CloudStreamEvent>()
-        // 端侧单发路径：多轮消息压平为单发提取 prompt（§2 端侧职责内的活）。
-        // prompt 构造单源（buildDevicePrompt）由 :engine 侧 ChatML 模板承载，随装配接线。
-        val promptJson = ""
+        // 端侧单发路径（§2 端侧职责内的活）：prompt 构造单源（buildDevicePrompt，
+        // 禁二次估法）——主入口已构造时复用，云端兜底等旁路经 devicePromptOf
+        // 自行构造；两者皆缺 = 装配未接线（行为同存量桩，零产出归因路径兜底）。
+        val prepared = prompt ?: devicePromptOf?.invoke(request)
+        val promptJson = prepared?.promptJson ?: ""
         // P1-5 输入零预算预检（拒绝优先）：GenieX 系无 contextTokens 标注跳过
         // 预检（历史字符预算机制在场兜底，硬编码默认窗口会误拒正常多轮对话）。
         // [Fact] 超窗 SDK 行为实证（2026-11-04 Ace 6）：GenieX llama_cpp 超窗 =
-        // SDK 硬失败 → Dart 侧空产出干净闭合，预检缺席时生产侧空产出路径兜底。
-        // 判据 = 裁剪后实际载荷（+64 JSON 脚手架）+ 输出预留。
-        val sawOutput = false
-        if (!sawOutput) {
+        // SDK 硬失败 → 空产出干净闭合，预检缺席时生产侧空产出路径兜底。
+        // 判据 = 裁剪后实际载荷（+64 JSON 脚手架）+ 输出预留（按裁剪前原始
+        // 消息全量估算会误判超窗——1280 窗口 1B bundle 每轮误拒）。
+        prepared?.selectedModel?.contextTokens?.let { ctxTokens ->
+            val outputReserve = request.maxTokens ?: 512
+            if (CapabilityRouter.onDeviceInputOverflows(
+                    prepared.contentChars, outputReserve, ctxTokens
+                )
+            ) {
+                throw OnDeviceContextOverflowException(
+                    ctxTokens, prepared.contentChars + outputReserve + 64
+                )
+            }
+        }
+        // P1-6 流式契约：逐 delta 投递；零产出（无事件）走下方归因。
+        val deltas = device.generateStream(promptJson, request.maxTokens ?: 512)
+        for (d in deltas) {
+            out.add(CloudTextDelta(d))
+        }
+        if (deltas.isEmpty()) {
             // 零产出归因（2026-10-30 真机实证）：端侧运行时失败 ≠ 装载失败——
             // 禁报笼统「空产出」，真因必须透出。I6 归因防护（2026-11-05）：归因时
             // 引擎非就绪 = 零产出不可信为模型缺陷——按会话死亡语义抛 EngineDied
@@ -88,7 +119,6 @@ class DeviceLeg(
             val why = aware ?: status ?: "空产出（模型未产出任何内容）"
             throw InferenceException("端侧生成失败（端侧引擎就绪）：$why")
         }
-        out.add(CloudTextDelta(""))
         out.add(CloudDone(finishReason = CloudFinishReason.stop))
         return out
     }

@@ -250,11 +250,11 @@ class EngineService : Service() {
 
     /// B-1 装载窗口内存监控：4B 装载峰值 HWM ~3.2GB，跌破 abort 线 = 整机内存
     /// 进入 mem-pressure 击杀窗口——best-effort abort + 留证后退出。
-    // UNCERTAIN: geniex 管线 create 阶段不可取消（abort 仅对 query 流生效，
+    // (风险): geniex 管线 create 阶段不可取消（abort 仅对 query 流生效，
     // wrapper 在 create 完成前为 null）——若中止无效，进程仍可能被 SIGKILL；
     // 本监控的实证底线 = 击杀前的日志证据链（availMem 轨迹），供装载存活
     // 策略（B 工作流）后续以真实数据定阈值。监控线程自 terminate（1s 节拍，
-    // creating 清除/ready 置位即退出），无句柄泄漏面。
+    // creating 清除/ready 置位即退出），无句柄泄漏面。G2 清零转办（2026-11-19）。
     private fun startLoadMemMonitor() {
         Thread({
             while (session.creating && !session.ready) {
