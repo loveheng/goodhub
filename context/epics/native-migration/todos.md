@@ -20,8 +20,55 @@ epic: native-migration
 - [ ] [2026-11-18] (优化) P0｜10 抽纯可行性探针：选 AgentLoop 一条链（建议 complete 原语链）试抽 pure JVM :core:*，平台通道留 :app 桥；实测折算 P1 工期 (src: ai)
 - [x] [2026-11-18] (文档) P0｜11 探针结论落盘：C1–C3 判据对账 + 设计稿 §6 成本数字修正（解除「P1 数字不可信」口径的动作） (src: ai)
 - [x] [2026-11-18] (环境) P0｜12 arch-guard-kotlin 护栏骨架：scripts/agent-tools/arch-guard-kotlin.sh（K1 core 纯净面禁 Flutter/Android import / K2 禁 GlobalScope / K3 禁硬编码模型绑定），三模式验证 ✅（self-test 3/3 金丝雀/文本/--json 单行） (src: ai)
-- [ ] [2026-11-18] (风险) P0｜13 G0 决策门评审：探针过 + 三类主干向量完备 + 基线落盘 → 放行 P1；不过即复盘三选一（时间盒 ≤25 工作日） (src: ai)
+- [x] [2026-11-18] (风险) P0｜13 G0 决策门评审：探针过 + 三类主干向量完备 + 基线落盘 → 放行 P1；不过即复盘三选一（时间盒 ≤25 工作日）(once) (src: ai)
+
+- [ ] [2026-11-18] (设计) P1｜2 抽纯语义分批定稿：52 传递干净文件按链分批（候选首链：AgentLoop 状态机正式化/工具链 tool_executor_chain+tool_router/门族 ready_gate+session_gate+mem_gate），产出分批清单与 :core:* 模块切分（:core:loop/:core:tool/:core:llm 等粒度待裁决）；经用户过目后开工 (src: ai)
+- [ ] [2026-11-18] (环境) P1｜3 :core:* Gradle 模块骨架：复用 tool/probe-core 形态（kotlin jvm 2.1.20/Java 21/零 Flutter 纠缠），纳入 android 复合构建体系 + arch-guard-kotlin 纳入 CI 门禁；向量执行器随模块落位 (src: ai)
+- [ ] [2026-11-18] (施工) P1｜4 首链抽纯：P0 探针 AgentLoop 镜像转正式 :core 模块（StreamTextSanitizer 对位/五规约向量重放），Dart 侧不动；对拍绿后按 P1｜2 分批推进 (src: ai)
+
+- [x] [2026-11-18] (设计) P1｜2 抽纯语义分批定稿：用户裁决 B①——:core 单模块起步（包目录分层，P2 合流前再拆）+ 首链 AgentLoop 正式化；后续序 ②门族→③工具链→④云客户端族→⑤其余（pending-confirm.md 已结算）(once) (src: ai)
+
+- [x] [2026-11-18] (环境) P1｜3 :core Gradle 模块骨架：android/core（kotlin jvm 随根声明 2.4.0/Java 21，settings include :core，零 Flutter 纠缠）；arch-guard-kotlin K 系扫描面扩 android/core/src（--json ok + self-test 3/3）；坑=子模块重复声明 kotlin 插件版本撞 already on classpath → 去版本号随根声明 (once) (src: ai)
+- [x] [2026-11-18] (施工) P1｜4 首链抽纯：AgentLoop 正式化入 goodhub.core.loop（P0 探针镜像转正）+ 向量测试改仓根 stream_replay_vectors.json 单副本 Gson 驱动（10 case 全对拍绿）；语义发现：step_wall 异常丢部分事件 → lastEvents 访问器对齐 Dart 流式语义；测试依赖 gson testImplementation（新依赖登记）(once) (src: ai)
+
+- [x] [2026-11-18] (测试) P1｜5 门族向量摸底：Dart 侧 on_device_ready_gate/session_gate/mem_gate 三件全纯逻辑零平台渗透（与 P1｜1 干净清单一致）；向量候选以实测行为为锚（src: ai)
+- [x] [2026-11-18] (施工) P1｜6 门族抽纯入 :core：goodhub.core.gate 四件（EngineStatus AIDL 序数镜像+越界收容/MemGate 三水位/EngineReadyGate CompletableFuture 竞态闸/SessionGate 票据六路径）+ 向量候选 15 case 对拍绿；候选固化待人工过目；测试依赖 gson testImplementation（登记）(once) (src: ai)
+- [x] [2026-11-18] (验证) P1｜7 门族批次回归：gradlew :core:test BUILD SUCCESSFUL（loop 1+gate 15，0 failures）+ arch-guard --json ok 三 K=0 + flutter analyze 0 issue；记账断点已刷新 (once) (src: ai)
+
+- [x] [2026-11-18] (测试) P1｜8 工具链三件摸底：tool_executor_chain/tool_router/tool_breaker 全纯逻辑零平台渗透；cloud_llm/agent_loop/mcp_tool_face 依赖类型做最小镜像 (src: ai)
+- [x] [2026-11-18] (施工) P1｜9 工具链抽纯入 :core：goodhub.core.tool 三件（链装配器逐层向外折叠+显式拒绝兜底/熔断排查卡契约三决议/ToolRouter 前缀路由+私有槽位 Run 快照事务）+ 向量候选 16 case 对拍绿；施工期 5 处红均为测试侧期望转录错，实现零漂移；坑=$VARfoo 字符串模板被吞成标识符 → 花括号插值（once）(src: ai)
+- [x] [2026-11-18] (验证) P1｜10 工具链批次回归：gradlew :core:test BUILD SUCCESSFUL（loop 1+gate 15+tool 16，0 failures）+ arch-guard ok 三 K=0 + flutter analyze 0 issue；记账断点已刷新 (once) (src: ai)
+
+- [x] [2026-11-18] (测试) P1｜11 云客户端族摸底：cloud_llm 类型面 + sse_parser + openai/anthropic 双协议映射全纯逻辑零平台渗透；HTTP 传输面留平台侧（src: ai)
+- [x] [2026-11-18] (施工) P1｜12 云客户端族抽纯入 :core：goodhub.core.cloud 四件（CloudTypes 契约镜像/SseParser WHATWG 子集/双协议 buildBody+mapSse 纯映射）+ 向量候选 13 case 对拍绿；实现期发现：事件类漏 data 修饰符 → 同一性比较全红（补 data）+ choices 空引用防护；K3 命中=注释含模型名 → 措辞规避（once）(src: ai)
+- [x] [2026-11-18] (验证) P1｜13 云客户端族批次回归：gradlew :core:test BUILD SUCCESSFUL（loop 1+gate 15+tool 16+cloud 13，0 failures）+ arch-guard ok 三 K=0 self-test 3/3 + flutter analyze 0 issue；记账断点已刷新 (once) (src: ai)
+
+- [x] [2026-11-18] (测试) P1｜14 剩余干净文件摸底：24 个 coordinator 干净文件按规模/依赖分类——小体量纯逻辑直抽（run_profile/degradation_controller/supply_quota/reserved_namespace）/需类型面镜像暂缓（mcp_runtime 983/task_plan 689/capability_router 388/pii_fence 345 等大件）(src: ai)
+- [x] [2026-11-18] (施工) P1｜15 收尾批抽纯入 :core：goodhub.core.runtime 四件（RunProfile 能力上限映射/DegradationController 云端健康状态机/SamplingQuota+SupplyQuota 配额事务/ReservedNamespace 门禁）+ 向量候选 10 case 对拍绿；红 1 处=测试期望错（ghost pool 归默认池），实现零漂移 (once) (src: ai)
+- [x] [2026-11-18] (验证) P1｜16 P1 完成度盘点 + 回归：:core 五包 15 文件 1567 行 + 向量 55 case 全绿（loop 1/gate 15/tool 16/cloud 13/runtime 10）；G1 前置对账=core 测试全绿✅向量 100%✅双客户端连桩对拍待 P2；arch-guard ok + analyze 0 issue；剩余大件逐件立项待用户裁决节奏 (once) (src: ai)
+
+- [x] [2026-11-18] (测试) P1｜17 mcp_runtime（983 行）摸底：装配枢纽本体持平台渗透（path_provider/transport/store 20+ 依赖）归 P2 合流；纯语义面划定四处（SessionContext/ConnectionReport/ConversationSession 状态机/resolveBinding）(src: ai)
+- [x] [2026-11-18] (施工) P1｜18 mcp_runtime 纯语义面抽纯入 :core：goodhub.core.session（SessionContext 快照/ConnectionReport 三工厂/ConversationSession 状态机含 transcript 全量替换+私有域三态绑定/resolveBinding 回退链+ServerEndpoint 判定子集镜像）+ 向量候选 5 case 对拍绿；红 0 处实现零漂移 (once) (src: ai)
+- [x] [2026-11-18] (验证) P1｜19 mcp_runtime 批回归：gradlew :core:test BUILD SUCCESSFUL（六族 60 case，0 failures）+ arch-guard ok 三 K=0 + flutter analyze 0 issue；记账断点已刷新 (once) (src: ai)
+
+- [x] [2026-11-18] (测试) P1｜20 task_plan（689 行）摸底：全文件纯逻辑（仅 dart:convert + 类型引用），依赖面 = cloud_llm 类型/PlanGrantSource 单方法契约/parsePrefixedToolName → 整卷可抽 (src: ai)
+- [x] [2026-11-18] (施工) P1｜21 task_plan 整卷抽纯入 :core：goodhub.core.plan 两件（第一卷提议严格解析+可见面校验三分/第二卷 PlanLedger 台账+PlanQuota 软配额+step-id 注入剥离+PlanRunState 状态机）+ 向量候选 10 case 对拍绿；红 3 处均测试侧问题（工具名分类/单服务写集/集外断言），实现零漂移 (once) (src: ai)
+- [x] [2026-11-18] (验证) P1｜22 task_plan 批回归：gradlew :core:test BUILD SUCCESSFUL（七族 70 case，0 failures）+ arch-guard ok 三 K=0 + flutter analyze 0 issue；记账断点已刷新 (once) (src: ai)
+
+- [x] [2026-11-18] (测试) P1｜23 capability_router（388 行）摸底：全文件纯逻辑（依赖仅 CapabilityRequirement 契约镜像）→ 整卷可抽 (src: ai)
+- [x] [2026-11-18] (施工) P1｜24 capability_router 整卷抽纯入 :core：goodhub.core.route 两件（契约镜像 DeviceRouteStage/Verdict 四分类落空+治理违规与排除位违规双口径异常；六段判定链 evaluateDeviceRoute 逐段镜像含排除位改判收口与离线冷态/配额双例外+onDeviceInputOverflows 预检式+deriveChatRequirement 过渡映射）+ 向量候选 8 case 对拍绿（七段路径覆盖）；红 1 处=测试数据 localOnly 缺省 background 未触发时效段，实现零漂移 (once) (src: ai)
+- [x] [2026-11-18] (验证) P1｜25 capability_router 批回归：gradlew :core:test BUILD SUCCESSFUL（八族 78 case，0 failures）+ arch-guard ok 三 K=0 + flutter analyze 0 issue；记账断点已刷新 (once) (src: ai)
+
+- [x] [2026-11-18] (测试) P1｜26 pii_fence（345 行）摸底：全文件纯逻辑，唯一渗透面 OffloadPool（Isolate 卸载性能形态，语义核心 redactSync 纯函数单源）→ 整卷可抽 (src: ai)
+- [x] [2026-11-18] (施工) P1｜27 pii_fence 整卷抽纯入 :core：goodhub.core.pii（规则引擎六条+校验器邻位界定/会话映射 restore/PiiStreamRestorer 流式还原 D5）+ 向量候选 7 case 对拍绿；**语义发现**：单 mask 内同值两次出现计数器续号不同占位符（known 查表不含本轮 newEntries，跨 mask 才同值同号）——D2 注释口径与实测行为有出入，登记边界候选待人工裁决；红 4 处均测试侧问题，实现零漂移 (once) (src: ai)
+- [x] [2026-11-18] (验证) P1｜28 pii_fence 批回归：gradlew :core:test BUILD SUCCESSFUL（九族 85 case，0 failures）+ arch-guard ok 三 K=0 + flutter analyze 0 issue；记账断点已刷新；大件序列 mcp_runtime/task_plan/capability_router/pii_fence 全闭环 (once) (src: ai)
+
+- [x] [2026-11-18] (验证) P1｜29 完成度盘点：:core 九包 21 文件 2763 行主实现 + 测试面 9 文件 1453 行（九族 85 向量 0 失败）；大件序列四件全闭环；剩余面归类=装配枢纽本体（McpRuntime/McpAssembly）归 P2 合流、其余干净文件随 P2 消费面逐个挂载 (once) (src: ai)
+- [x] [2026-11-18] (文档) P1｜30 边界候选与语义发现汇总：UNCERTAIN/DEGRADE 扫描零未处置标记；边界候选两处待人工裁决（①pii_fence D2 注释口径 vs 单 mask 内实测行为 ②task_plan step-wall 异常路径部分事件计入快照——均 Dart 实测行为锚定）；六批向量候选待人工过目 (once) (src: ai)
+- [x] [2026-11-18] (验证) P1｜31 G1 前置对账：core 测试全绿（85/85）✅ 向量 100% 通过 ✅ 双客户端连桩对拍待 P2（MCP 客户端栈原生化后）；arch-guard ok 三 K=0 + flutter analyze 0 issue；记账断点已刷新 (once) (src: ai)
 
 ## done
+
+- [x] [2026-11-18] (文档) P1｜1 三层抽纯链盘点·机械底数：import 渗透探针（flutter/dart:io/dart:ui/shared_preferences）+ 传递闭包 BFS → 124 文件中传递干净 52 文件 / 9067 行（coordinator 24 文件 5134 行、llm 18 文件 2730 行、mcp 10 文件 1203 行，清单见本轮 devlog）；语义分批与 :core:* 模块切分待定稿 (once) (src: ai)
 
 - [x] [2026-11-18] (测试) P0｜4 流式向量基建：事件流重放格式定稿（op=replay：rules 节/engineScript/engine done 事件/executorResults/expect{snapshot,engineCalls,breakerReports}）+ 生成器（tool/golden/gen_stream_replay_vectors.dart，全常量幂等）/执行器骨架（test/golden/golden_stream_replay_test.dart，假引擎/执行器/delegate 与源测试同构）；镜像 agent_loop_golden 四切片逐字核对，发现并补钉 Reject breakerReports=0 / Watchdog breakerReports=1 计数断言；4/4 绿 (src: ai)

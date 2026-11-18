@@ -142,6 +142,9 @@ dependencies {
     // → mavenLocal()（toolbox run sdk-dep 发布）→ 远端 Maven（坐标发布后）。
     // 版本与 contract_version 绑定，见 SDK 仓 VERSION 文件。
     implementation("com.zzh.goodhub.mcp:goodhub-mcp-contract:0.6.0")
+
+    // P2 合流（native-migration §4.2）：:app mcp 桥包消费 :core 语义内核
+    implementation(project(":core"))
 }
 
 kotlin {

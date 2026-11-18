@@ -14,7 +14,7 @@ mode="${1:-}"
 run_rules() {
   local k1=0 k2=0 k3=0
   local core_files
-  core_files=$(find "$ROOT/tool/probe-core/src" -name '*.kt' 2>/dev/null || true)
+  core_files=$(find "$ROOT/tool/probe-core/src" "$ROOT/android/core/src" -name '*.kt' 2>/dev/null || true)
   if [ -n "$core_files" ]; then
     if echo "$core_files" | xargs grep -lE "^import (androidx?|io\.flutter|package:flutter)" 2>/dev/null | grep -q .; then
       k1=1

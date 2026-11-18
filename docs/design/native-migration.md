@@ -77,6 +77,26 @@ coordinator 编排语义（AgentLoop 状态机、hybrid 装配路由、工具调
 3. **机械护栏**：Kotlin 侧 arch-guard 正则 + Konsist 规则（脚本化载体才有约束力，prompt 层规则会漂移）；基线固定设备与 DPR、**同介质真机采图**（layoutlib 与真机 Skia 有系统性差异），文字区改结构断言。
 4. **禁止清单**：契约语义禁「现代化」（并发策略/拒绝码/流式切片逐位保持）、禁魔数、禁 Context 穿透、禁逐行直译、禁提前删 Dart 侧；goodhub 追加——端侧引擎既有守卫（TTL 代次/session.ready 守卫/五条收敛路径）属禁飞区，重写实现结构时逐位保持行为。
 
+## 4.2 P2 装配枢纽合流方案
+
+目标：`:core` 语义内核与既有 Kotlin 桥层合流；MCP 客户端栈原生化（契约仓不动）；双客户端连桩对拍一致 → G1。
+
+**三层落位总图**：
+
+| 层 | 载体 | 内容 |
+|---|---|---|
+| 语义内核（pure JVM） | `:core` 十一包 | loop/gate/tool/cloud/runtime/session/plan/route/pii + mcp（McpClientCore 协议层、McpConnectionCore 韧性编排、ToolRouter、SamplingQuota、ServerProber、McpTaskQueue、Elicitation、ConnectionHealthState、ServerEndpoint、JsonRpc、ServerCapabilities、ExponentialBackoff） |
+| 桥层（Kotlin，平台执行面） | `:app` mcp 桥包 | `TransportMirror` 生产实现（HTTP/Binder 传输对位）、心跳定时器与退避等待调度、端点文件 I/O + SecureKeyValue、`ConnectionFaceMirror`/`ReconnectClientMirror` 生产实现（McpToolFace 对位）、重渗透 3 件平台面（插件扫描/信任白名单持久化/私有 Server 绑定） |
+| Dart 参考面（只读至 P5 前夜） | `lib/mcp/**`、`lib/coordinator/mcp_runtime.dart` | 行为语义参考与对拍锚，禁改动 |
+
+**合流三步**：
+
+1. **桥面落位**：`:app` 新建 mcp 桥包，implements `:core` 镜像面；传输执行面（HTTP Streamable + Binder EventChannel 回程）按 `McpTransport` 语义逐位平移，超时/鉴权头执行面随桥注入。
+2. **装配枢纽重写**：`McpRuntime.assemble` 的 Kotlin 对位落 `:app`——`McpAssembly` 不可变快照语义保持（loop + router + faces + connections + 借用面监听器合一，abort 遍历全部 face、close 只摘监听不关 client）；`path_provider` 渗透改为构造注入；borrowedListeners 生命周期契约（connection_face.dart 头部）逐位保持。
+3. **重渗透 3 件归位**：`local_plugin_discovery` / `trusted_plugins` / `default_private_server` 的平台执行面随桥层落地，纯判定面（default-deny、登记制三关）入 `:core` 消费。
+
+**G1 判据（P2 末）**：core 模块测试全绿 + 向量集 100% 通过（已前置达成部分随批累计）+ 双客户端连桩对拍一致——Dart `McpClient` 与 Kotlin `McpClientCore` 喂同一桩脚本（initialize 握手/progress SSE/反向请求回程/订阅重放四族），事件流逐位对拍。
+
 ## 5. 启动判据（C1–C3）
 
 - C1：P0 探针通过（AgentLoop 试抽链成 pure JVM 且对拍绿）。**✅ 2026-11-18 达成**：tool/probe-core 独立 Gradle 项目（kotlin jvm 2.1.20/Java 21）承载 AgentLoop 事件流语义镜像 121 行 + 向量测试 227 行，10/10 对拍绿（stream_replay_vectors 十 case）；零 Flutter 构建链纠缠。
