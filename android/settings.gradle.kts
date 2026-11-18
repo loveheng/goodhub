@@ -21,10 +21,14 @@ plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
     id("com.android.application") version "9.1.0" apply false
     id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+    // Compose 编译器插件（Kotlin 2.x 起独立版本线，与 Kotlin 同版本）
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.0" apply false
 }
 
 include(":app")
 include(":core")
+// P4 设计 token 随迁（native-migration §3）：ConsoleTokens Compose 落地面
+include(":core:tokens")
 
 // ---------------------------------------------------------------------------
 // 插件接入契约（AIDL）的唯一物理副本在独立仓 goodhub-mcp-sdk 的 :contract 模块。

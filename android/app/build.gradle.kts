@@ -1,5 +1,8 @@
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    // P4 Compose UI（native-migration §3）：编译器插件随 Kotlin 2.4.0 同版本
+    id("org.jetbrains.kotlin.plugin.compose")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -12,6 +15,8 @@ android {
     buildFeatures {
         // 端侧引擎控制面 AIDL（on-device S1-2）：IOnDeviceEngineService
         aidl = true
+        // P4 Compose UI 平移（native-migration §3）
+        compose = true
     }
 
     // S3 换线（2026-10-29）：cpp/ 探针三件（engine_probe/genie_smoke/
@@ -145,6 +150,17 @@ dependencies {
 
     // P2 合流（native-migration §4.2）：:app mcp 桥包消费 :core 语义内核
     implementation(project(":core"))
+
+    // P4 Compose UI（native-migration §3）：BOM 对齐 + 设计 token 随迁件
+    val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
+    implementation(composeBom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    // 图标全集（Icons.Outlined/Public 等在 core 集缺席；BOM 对齐）
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation(project(":core:tokens"))
 }
 
 kotlin {
