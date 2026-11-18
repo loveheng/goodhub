@@ -19,6 +19,8 @@ updated: 2026-11-08
   - [design/m3-ui-subs-sampling.md](design/m3-ui-subs-sampling.md) — M3 UI 订阅与采样设计
   - [design/m4.md](design/m4.md) — M4 记忆/聊天/服务发现设计 SSOT（T1~T6 分解与 D1~D12 拍板）
   - [design/thirdconnect.md](design/thirdconnect.md) — 第三方连接设计
+  - [design/native-migration.md](design/native-migration.md) — goodhub 转原生 Android 评估与迁移方案（B3 全量迁移，P0–P5/G0–G2）
+  - [design/behavior-rejection-gate.md](design/behavior-rejection-gate.md) — 拒绝码与确认闸门行为清单（P0｜9 语义清单，draft 待人工过目转正）
   - [design/goodshare-local-plugin-eval.md](design/goodshare-local-plugin-eval.md) — goodshare 接入本地插件机制评估（宿主侧契约对照）：现状 HTTP MCP server vs 目标本地 Binder 插件、goodshare 必须实现清单（对照 thirdconnect §1.2）
   - [design/goodhub-goodshare-binder-eval.md](design/goodhub-goodshare-binder-eval.md) — goodshare 本地 Binder 插件 PoC 阶段一评估报告（2026-10-13 真机联调后）：TC1~TC14 逐条合规核对、5 项真机必修 bug 清单
   - [design/goodshare-binder-poc-fix-request.md](design/goodshare-binder-poc-fix-request.md) — goodshare 侧 Binder PoC 修复请求（含真机联调前置步骤与 R1 双连接争写锁风险验证记录）

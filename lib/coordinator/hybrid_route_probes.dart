@@ -107,7 +107,10 @@ Future<HybridRouteProbes> collectHybridRouteProbes({
         debugPrint('[DEGRADE] hybrid-device-gate (attempt $attempt): $e');
       }
     }
-    if (gate.unknown) {
+    // 重试后仍失败 = 端侧状态未知如实留痕（2026-11-18 用户裁决修实现对齐
+    // 注释口径；此前 gate.unknown 判断恒 false 致兜底分支不可达，golden 向量
+    // gate_probe_always_throws 已随本修复更新）。
+    if (lastError != null) {
       gate = (
         pass: false,
         reason: '门禁探测异常（重试后仍失败：$lastError），端侧状态未知',

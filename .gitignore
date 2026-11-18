@@ -59,3 +59,7 @@ android/app/src/main/assets/litertlm-npu/
 
 # UI 临时截图（覆盖率/联调产物，非源码）
 .ui-shot-*.png
+
+# probe-core Gradle 构建产物
+**/tool/probe-core/build/
+**/tool/probe-core/.gradle/

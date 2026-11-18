@@ -253,6 +253,13 @@ object EngineServiceBridge {
                             try {
                                 val status = svc.initEngine(residencyInitConfig(), l)
                                 Log.i(TAG, "initEngine(replay) -> EngineStatus ordinal=$status")
+                                // 就绪事件重放（release 真机「端侧重载中…」死锁修复）：
+                                // readyGate 经 onEngineDied/onProcessDied 作废后，若 AIDL 连接
+                                // 仍在（engine != null），不会再有 onServiceConnected 重发
+                                // onEngineReady —— waitReady(10s) 恒超时 + 120s 退避 = 无限
+                                // 装载重试，UI 永久停留 loading。bind 重放 initEngine 成功
+                                // 即控制面权威在位，补发就绪事件重新武装就绪闸。
+                                invokeOnMain("onEngineReady", status)
                             } catch (e: Exception) {
                                 Log.w(TAG, "[DEGRADE] initEngine(replay) failed: $e")
                             }
@@ -677,7 +684,9 @@ object EngineServiceBridge {
                     // onServiceConnected 内 initEngine 同步完成即 :engine 控制面
                     // 就绪；Dart 侧 waitReady 由此解除挂起（取代固定 sleep）。
                     // initEngine 失败路径不发（Dart 侧以超时 DEGRADE 收口）。
-                    channel?.invokeMethod("onEngineReady", status)
+                    // 统一主线程回调（其余回调均经 invokeOnMain）：跨线程直接
+                    // invokeMethod 会丢消息（同文件注释实证），就绪事件同理。
+                    invokeOnMain("onEngineReady", status)
                 } catch (e: Exception) {
                     // initEngine 失败不等价熔断（§6.5 口径）：后端未接入/远端抛错，
                     // 主进程保持云端默认通路，DEGRADE 留痕。

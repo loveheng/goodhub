@@ -180,9 +180,13 @@ class OnDeviceEngineBinding {
             args['finishReason'] as int? ?? 0,
           );
         case 'onEngineReady':
-          onDeviceResidencyMetrics
-              .event('load_ready', {'status': (call.arguments as int?) ?? 5});
-          readyGate.noteReady((call.arguments as int?) ?? 5);
+          // bind 重放会补发就绪事件（engine 在位而 readyGate 已作废）——
+          // 仅闸状态真正迁移时记一次 load_ready，防重放污染驻留观测账本。
+          final ordinal = (call.arguments as int?) ?? 5;
+          if (!readyGate.isReady) {
+            onDeviceResidencyMetrics.event('load_ready', {'status': ordinal});
+          }
+          readyGate.noteReady(ordinal);
         case 'onEngineEvicted':
           // :engine 自发驱逐：消费方复位 loadState（见 [onEngineEvicted] 注释）。
           // M2 §2.8：args 携带 {reason, evictingRequestId}——requestId 非空 =

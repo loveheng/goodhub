@@ -4,5 +4,5 @@
   "applicationId": "com.zzh.goodhub",
   "apkUrl": "https://r2.oklhj.eu.org/updates/goodhub/app-release-2018.apk",
   "sha256": "9b9ac472d1231e1607076916aaef2e79f8211dfd313b55da5e2c457647124ea3",
-  "changelog": "fix(release): release-r2.sh .env 只补缺不覆盖（CHANGELOG 调用方优先）+ v1.3.0(2017) 发布清单入库"
+  "changelog": "v1.3.1：修复 release 包端侧模型一直显示「端侧重载中…」——bind 重放补发就绪事件，解除装载死锁，端侧装载/重载恢复正常"
 }

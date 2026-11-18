@@ -118,6 +118,25 @@ last-merge: 2026-11-07
 - [engine-enable] 重装后端侧报「端侧生成失败（云端未配置）：端侧引擎状态：assetMissing」——生成返回 null 后 unavailableReasonAsync 查到 assetMissing | 根因: AIDL 契约 loadModel 为异步受理语义（受理即返 assetMissing，会话后台创建 ~2.7s 后 checkStatus 才转 ready），enable() 却要求立即返回 ready/busy 否则判装载失败——首次显式加载必败；受理态（过渡）与资产缺失（终态）共用同一枚举序数加重误判 | 规则: 异步受理型 AIDL 接口的调用方必须轮询终态再判定成败，不得把受理回执当结果；受理态/终态共用序数时判定逻辑须对照 AIDL 注释逐字核实 (Ref: gdw-enable-accepted)
 - [engine-bridge] 真机端侧 enable/generate 报 EngineDiedException: data worker start failed: worker_start_failed (handle=-5476376640217021360 threads=31 freeMem=88MB/max=384MB)，handle 巨大负数与 native 失败码 -1~-6 对不上 | 根因: GdwNative.start 成功返回 reinterpret_cast<jlong>(Worker*)，Android 64 位 tagged heap 指针（0xB4…）转有符号 jlong 必为负；EngineServiceBridge 判 if (handle > 0) 把成功误判为失败——worker 实际已启动且无人接管，反复重试线程累积（30→31） | 规则: JNI 接口成功返回指针的，宿主侧一律判 != 0 不判正负；失败码须与指针返回值可区分（如负数错误码约定写进两侧注释） (Ref: on-device)
 - [端侧/资源与档位] 端侧请求 2 分钟无首 token，报端侧加载失败（circuitBroken）| 根因: 跨进程状态枚举复用（热降级=可自愈 vs 熔断=引擎故障）+ 导入通道缺档位校验（选 1.7B 装 4B 分片，峰值翻倍）+ 承载 2GB 装载峰值的 service 进程 importance=100 被 LMK 优先杀（Dart 退避 3.5/8/12/30/60s≈2 分钟一轮）| 处置: 状态枚举末尾追加独立序数 thermalCutoff；导入按档位预期体积对账拒绝错配；可自愈类失败切云完成本轮；4B 档 dirName 对齐实盘目录 | 回归: test/llm/on_device_thermal_load_test.dart + test/llm/on_device_asset_import_test.dart (Ref: on-device)
+
+## native-migration（源：shiguang 迁移教训前置吸取，2026-11-18）
+
+> 来源：shiguang 仓 context/lessons.md `Ref: native-migration` 族 + devlog 施工纪律。按 goodhub 架构对号过滤后前置登记——**P0 开工前必读**，到对应阶段不得重新踩。
+
+- [stream-协程化] Dart→Kotlin 流式语义三重差：①Dart broadcast listen 同步订阅，Kotlin SharedFlow 无 replay 且 launch 订阅异步——订阅前发射即丢（订阅侧 onSubscription 屏障 + 关键启动 CoroutineStart.UNDISPATCHED）②Dart await delay 让出事件循环，Kotlin runBlocking 下 Thread.sleep 阻塞主线程饿死全部收集协程（测试轮询一律挂起式 delay）③OkHttp WS 收对端关帧须客户端在 onClosing 回应 close 才完成握手，不回应悬挂到 EOF。goodhub 流式面（AgentLoop chunk/EOS 五路径/hybrid 腿）P1 抽纯时全套适用 (源: shiguang native-migration)
+- [binder-并行] 并行调用汇入单串行通道时，per-call 同步超时（如 5s）下后到调用排队必超时，呈现为通道中断——per-call 超时只防挂死不扩吞吐。goodhub 是 Binder 宿主侧：AIDL `_async`+`onEvent` 终帧切片机制已在契约中，宿主等待端必须配 idle 超时兜底（对端保证必回 ≠ 永不漏推） (源: shiguang online)
+- [golden-镜像] 黄金向量镜像既有测试时，生成器 expect 落盘前必须与源测试断言**逐字段**机械核对（status/revision/全字段快照），仅看终态 status 不放行——凭直觉复用骨架会让转移语义整体走样且对拍自证不出 (源: shiguang fsm-vector-mirror)
+- [平移-写列核对] 命令面平移对拍必须逐字段核对 handler values 组装与源语言字典，不只 fromJson 面——「fromJson 对拍全绿 + handler 漏写一列」可同存（shiguang updatePlan open_items 漏行实录）；布尔位混形（JSON true/false vs DB 行 0/1）禁直传，落库一律模型构造+统一转换 (源: shiguang native-migration)
+- [json-宽松解析] kotlinx `parseToJsonElement` 默认宽松解析裸词成功（Dart jsonDecode 严格抛错）——坏输入分支语义会静默漂移，契约面向量用真语法错体触发；kotlinx 严格口径按需显式配置 (源: shiguang KotlinJson)
+- [android-http] ①android.jar 不含 JDK `com.sun.net.httpserver`（JVM-only 包，编译运行双缺）②真机环回 `InetAddress.getLoopbackAddress()` 部分设备解析 ::1 仅绑 IPv6——显式绑 127.0.0.1 字面量（与 adb reverse 同口径）。goodhub gateway/网关探针族 P3 直接适用 (源: shiguang AndroidHttp/AndroidLoopback)
+- [sqlite-双坑] ①Android Cursor 懒执行——rawQuery().close() 不触发语句，须 moveToFirst 显式执行（sqflite await 即执行的口径不可直译）②框架 WAL flag 开连接池，池化读连接不过 SQLiteOpenHelper 回调，busy_timeout 回落默认——单连接制对齐受测形状 (源: shiguang AndroidSqlite)
+- [jca-分叉] 桌面 JDK 与 Android Conscrypt 的 JCA 行为分叉（EdECPrivateKey/XEC spec 类不可用），**纯 JVM 全绿掩盖真机路径**——安全链路（goodhub p0-security 面）密钥算子选 BouncyCastle 低阶承载、私钥携带 raw seed，真机仪器测试消标 (源: shiguang ConscryptEdCurve)
+- [jvm-测试定钟] JVM 测试凡有「时刻+相对窗」注入口，播种一律定钟，禁依赖真实时钟（跨日界后语义分支变形=白绿夜红） (源: shiguang JvmTestWallClock)
+- [vm-测试竞态] Compose VM 事件流测试：SharedFlow 无 replay + viewModelScope 依赖 Dispatchers.Main——显式 setMain(UnconfinedTestDispatcher)+finally resetMain；先订阅（onSubscription 挂门）后发射 (源: shiguang ComposeVmTest)
+- [护栏-API] Konsist 0.17.0 API 面与常见文档样本不同（assertTrue/withPackage/has*Modifier/scopeFromDirectory），先 javap 实查 jar 再写规则；护栏正则字符串会触发自身文本扫描，K 系白名单留痕守卫自指 (源: shiguang Konsist)
+- [基线-采集] 像素/走查基线采集四纪律：①debug 通道 channel error 必须回读校验（fire-and-forget 吞错+停留页极具迷惑性）②清库类工具表顺序=FK 依赖反序 ③「A+叠加 B」合成态=先唤起浮层后截图（时序与语义文档对账）④navigate ok:true ≠ 页面已跳（白名单缺项静默不跳，须按页名核对帧内容）。P0 基线窗口开工前适用 (源: shiguang debug-桥族)
+- [agp-构建] Flutter 插件链在场的过渡期，AGP「Dependency androidx.* requires compileSdk≥N」=缓存内陈旧插件硬编码低版本，Flutter 工具链只拦插件高于 app 不抬低者——根构建脚本对 library 子项目钳制 compileSdk 下限；R8 keep 显式配死（AIDL 契约包/protobuf/序列化实体，SDK AAR 无 consumer rules） (源: shiguang android构建/第 8 批)
+- [compose-宿主] 原生 Activity 未声明 android:theme 会继承框架默认主题自带 ActionBar，targetSdk 36 edge-to-edge 下压内容裁顶；uiautomator bounds 本就是物理像素，去 ×dpr 直用 (源: shiguang NativeMainActivity/tap_bounds)
 - [端侧/状态契约] 端侧加载失败：模型装载失败（circuitBroken） | 根因: 跨进程状态枚举复用同一序数表达两种语义（热降级=环境可自愈 vs 熔断=引擎故障），下游把降级态当终态失败判死并泄漏内部枚举名 | 处置: 状态枚举末尾追加独立序数（thermalCutoff=6，追加位不破既有序数）+ 降级态在轮询层容忍等待不判死 + 上层按降级切云（§5.2）+ 失败文案白话化 | 回归: test/llm/on_device_thermal_load_test.dart（双端序数对齐 / 文案不泄漏枚举名 / 热降级回落即就绪 / 超窗抛可自愈降级 / 热降级切云） (Ref: on-device)
 
 ## 端侧 / 热闸与门禁
@@ -144,6 +163,8 @@ last-merge: 2026-11-07
 - [gguf-budget] GGUF 头扫描 8MB 启发式预算在真实大词表工件上必漏检（Qwen3.5-2B KV 区实测 10.9MB，chat_template 排在 tokens/merges 大数组之后）——合成头单测全绿但真工件必失败 | 根因: 预算凭「KV 区远小于此」经验值拍脑袋，无真实工件回归钉验证 | 处置: 预算 32MB（Qwen3.5-2B 实测锚定）+ 真实工件回归钉入测试（本机基准文件缺席即跳过，CI 安全） | 回归: test/llm/on_device_model_profile_test.dart「真实工件回归钉」 (Ref: on-device)
 
 ## 待归并（inbox）
+
+- [on-device] 现象: release 真机 AppBar 恒显「端侧重载中…」，logcat 每 130s 仅见 initEngine(replay) -> ordinal=2 | 根因: readyGate 经 onEngineDied/onProcessDied 作废后 AIDL 连接仍在，onServiceConnected 不再重来，旧实现只在握手发一次 onEngineReady → waitReady(10s) 恒超时 + 120s 封顶退避无限重试，loadState 恒 loading | 处置: EngineServiceBridge 在 bind 重放 initEngine 成功后补发 onEngineReady，握手侧统一走 invokeOnMain，Dart 消费面按 !readyGate.isReady 幂等打点 | 回归: test/llm/on_device_ready_replay_test.dart（运行时重放 + 双端源码护栏） (Ref: misc)
 
 - [tool-executor-chain] host__ai_complete 经网关调用返回「on_device_complete 执行器不接受其他工具名」且 on_device_task_status 生产装配悬空（防悬空钉此前的 not-contains 断言被上层错误文案遮掩假绿） ➔ composeToolExecutorChain 中间层执行器（HostOnDeviceToolExecutor/HostSupplyTaskStatusExecutor）对非本工具名「本地拒绝」而非链内透传 inner——中间层截死一切未知名后层永不可达；钉子只查 fallback 文案被中间层同义拒绝遮掩 ➔ 两执行器增 inner 可选字段非本名透传（null=独立装配保持拒绝）；防悬空钉装配补 taskPool 与生产对齐；gateway defaultHostInvoker 补挂 taskPool（W6-a 拉取面生产接线缺口同轮修复）；回归 = test/coordinator/host_tool_invoker_test.dart「Allowlist 登记项均可达」+ host_on_device_tool_test 链语义例 (Ref: ai-capability-export)
 

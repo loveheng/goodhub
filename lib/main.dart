@@ -5,7 +5,6 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -14,7 +13,6 @@ import 'core/app_log.dart';
 import 'coordinator/on_device_admin.dart';
 import 'coordinator/ref_store.dart';
 import 'llm/llm.dart';
-import 'gateway/debug_bridge.dart';
 import 'task/task_consume_ledger.dart';
 import 'llm/on_device_bench.dart';
 import 'llm/on_device_engine.dart';
@@ -25,15 +23,8 @@ import 'mcp/connection_health.dart';
 
 import 'sandbox/memory_store.dart';
 import 'ui/chat_page.dart';
-import 'ui/debug_routes.dart';
-import 'ui/debug_wiring.dart';
 import 'ui/navigator_key.dart';
 import 'ui/tokens/app_theme.dart';
-
-/// 真机 AI 调试桥（仅 debug 装配）：实现已抽至公共包 `app_debug_bridge`，宿主
-/// 只在 `debug_wiring` 里接上日志源 / 导航句柄 / 路由白名单三个端口；
-/// release 构建由 `!kReleaseMode` 剔除。
-final DebugBridge debugBridge = buildDebugBridge();
 
 void main() async {
   // 三态主题（暗/亮/暖）持久化于 SharedPreferences，启动期读取后注入单例，
@@ -43,16 +34,6 @@ void main() async {
   registerSharedOnDeviceEngine(AidlOnDeviceEngine());
   // 日志捕获 sink（调试页数据源）：先装再跑，启动期 debugPrint 即入缓冲。
   AppLog.install();
-  if (!kReleaseMode) {
-    try {
-      // port=0：OS 随机分配空闲端口，杜绝跨 App 端口协调与被占静默起不来；
-      // 实际端口随 token 打进 logcat [debug-bridge] 行（唯一事实源），统一入口 CLI 按此发现。
-      await debugBridge.start(port: 0);
-    } on Object catch (e) {
-      // 调试设施非主路径：端口占用 / 无网络权限只留痕，绝不阻断 App 启动。
-      debugPrint('[DEGRADE] debug-bridge start: $e');
-    }
-  }
   final initial = await readAppTheme();
   AppThemeController.instance = AppThemeController(initial);
   runApp(const GoodHubApp());
@@ -83,7 +64,6 @@ class _GoodHubAppState extends State<GoodHubApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     taskConsumeBootstrap.dispose(); // §3.12.2-7 生命周期解绑（清定时器 + 释放 client）
-    if (!kReleaseMode) unawaited(debugBridge.stop()); // §7 释放卫生：关调试监听
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -259,17 +239,8 @@ class _GoodHubAppState extends State<GoodHubApp> with WidgetsBindingObserver {
         navigatorKey: appNavigatorKey, // 网关 L2 远程确认卡等后台弹层入口
         theme: buildAppTheme(AppThemeController.instance.value),
         themeMode: ThemeMode.light,
-        // debug/profile 直达调试页：release 编译期剔除，生产无命名路由面。
-        onGenerateRoute: kReleaseMode ? null : resolveDebugRoute,
-        onGenerateInitialRoutes: kReleaseMode
-            ? null
-            : (initialRoute) => generateDebugInitialRoutes(
-                  initialRoute,
-                  home: const ChatPage(),
-                ),
         // WidgetsApp 断言：onGenerateInitialRoutes 与 home 不可同时非 null。
-        // debug 的首页由上面的初始路由生成器产出，release 才走 home。
-        home: kReleaseMode ? const ChatPage() : null,
+        home: const ChatPage(),
       ),
     );
   }
