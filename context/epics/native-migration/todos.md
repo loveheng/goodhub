@@ -102,6 +102,19 @@ epic: native-migration
 - (风险) GoodhubShell 与 ChatPage 双层 TopAppBar 嵌套同屏（shell 顶栏 + chat 顶栏）——装配壳导航编排 UI 调优批收口
 - (风险) Toast 降级提示截图两轮均未捕获（时序或弹窗被系统层遮挡）——复验时人眼确认
 
+## P5 退役段（2026-11-20 开工）
+
+> 前提对账（2026-11-20）：:core 9565 行 + 原生 ui/ 11806 行已就位；编排/会话/记忆核心 **7 件无 Kotlin 对位**（MemoryKernel/MemoryGovernor/ContextGovernor/ConversationArchive/ChatSessionService/ChatSendUseCase/HybridInference；ToolRouter/MemoryStoreBridge/SkillSync 已有）——物理删除前提未满足，先补齐再删 Dart。
+
+- [ ] [2026-11-20] (环境) P5｜0 备份归档：Dart 面归档 tag（pre-p5-dart-archive）打点 + 归档说明（删除可回溯，物理删除不可逆前置闸）(src: ai)
+- [ ] [2026-11-20] (施工) P5｜1 编排桥全量面：chat_send_use_case + chat_run_orchestrator（记忆内核接线/冷热分层/系统前缀/slot 写回）+ ChatSessionService/ConversationArchive Kotlin 桥（会话持久化）——物理删除的硬前提 (src: ai)
+- [ ] [2026-11-20] (施工) P5｜2 记忆族桥：MemoryKernel/MemoryGovernor/ContextGovernor + WorkspaceStreamFilter Kotlin 对位（D8 三层作用域 + §6 冷热分层语义随迁）(src: ai)
+- [ ] [2026-11-20] (施工) P5｜3 混合推理接线：HybridInference 对位 + ChatPageUiSource 真实引擎装配（替换 ChatRunBridge 骨架）+ 真机完整聊天轮（云路+端路）(src: ai)
+- [ ] [2026-11-20] (施工) P5｜4 构建链 Gradle-only：settings.gradle/构建脚本去 Flutter 化（flutter wrapper 摘除路径探底先行）(src: ai)
+- [ ] [2026-11-20] (施工) P5｜5 Dart 物理删除：lib/ + test/ + pubspec（归档 tag 后执行；删除后 Gradle-only 全量构建+真机回归）(src: ai)
+- [ ] [2026-11-20] (施工) P5｜6 双轨切流 + dogfood 隔离：启动位切 NativeShellActivity + dogfood 渠道隔离策略 (src: ai)
+- [ ] [2026-11-20] (验证) P5｜7 Release 真机验收：构建/安装/聊天全轮/回归（G2 同款四判据复用）(src: ai)
+
 ## G2 清零转办（2026-11-19，UNCERTAIN → (风险)）
 - (风险) ref-store TTL 内 spilled 文件丢失按查无处理（lib/coordinator/ref_store.dart + :core RefStoreCore.kt 镜像）——高频复现再评估重建通道
 - (风险) geniex 管线 create 阶段不可取消，中止无效时进程仍可能被 SIGKILL（EngineService.startLoadMemMonitor）——以 availMem 日志证据链定装载存活阈值
