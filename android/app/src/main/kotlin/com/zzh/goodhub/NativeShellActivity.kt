@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.zzh.goodhub.ui.chat.ChatRunBridge
 import com.zzh.goodhub.chat.ChatRunExecutorFactory
 import com.zzh.goodhub.mcpbridge.ByokCloudEngine
+import com.zzh.goodhub.mcpbridge.ByokProtocol
 import com.zzh.goodhub.mcpbridge.ByokStoreBridge
 import com.zzh.goodhub.mcpbridge.SecureKeyValue
 import com.zzh.goodhub.ui.chat.ChatPage
@@ -95,16 +96,34 @@ class NativeShellActivity : ComponentActivity() {
             val preferredId = byok.preferredProfileId() ?: profiles.firstOrNull()?.id
             val profile = profiles.firstOrNull { it.id == preferredId }
             val apiKey = profile?.let { byok.apiKey(it.id) }
-            if (profile == null || apiKey.isNullOrEmpty()) {
-                System.err.println("[DEGRADE] native-shell: BYOK profile 缺席，聊天走降级渲染态")
-                null
-            } else {
-                val engine = ByokCloudEngine(profile, apiKey)
-                val executor = ChatRunExecutorFactory.cloudDirect { request ->
-                    engine.send(request).toList()
+            // 云端默认配置（用户拍板：云端用 .env 默认配置）——BYOK profile 缺席时
+            // 回退 BuildConfig 注入面（构建期从仓根 .env 注入 TEST_LLM_* 三键）。
+            val cloudProfile: ByokStoreBridge.ByokProfile? =
+                profile?.let { p ->
+                    ByokStoreBridge.ByokProfile(
+                        id = p.id, name = p.name, protocol = p.protocol,
+                        baseUrl = p.baseUrl, model = p.model,
+                    )
+                } ?: BuildConfig.CLOUD_BASE_URL.takeIf { it.isNotEmpty() }?.let { baseUrl ->
+                    ByokStoreBridge.ByokProfile(
+                        id = "env-default", name = "默认云端",
+                        protocol = ByokProtocol.openaiCompatible,
+                        baseUrl = baseUrl, model = BuildConfig.CLOUD_MODEL,
+                    )
                 }
-                ChatRunBridge(executor = executor)
+            if (cloudProfile == null) {
+                System.err.println("[DEGRADE] native-shell: BYOK profile 与 .env 默认配置均缺席，聊天走降级渲染态")
+                return null
             }
+            val key = apiKey ?: BuildConfig.CLOUD_API_KEY
+            if (key.isEmpty()) {
+                System.err.println("[DEGRADE] native-shell: 云路 API key 缺席，聊天走降级渲染态")
+                return null
+            }
+            val executor = ChatRunExecutorFactory.cloudDirect { request ->
+                ByokCloudEngine(cloudProfile, key).send(request).toList()
+            }
+            ChatRunBridge(executor = executor)
         } catch (e: Exception) {
             System.err.println("[DEGRADE] native-shell: 聊天源装配失败走降级: $e")
             null

@@ -142,7 +142,11 @@ class ChatRunBridge(
             }
             // 发送边界消毒（§9.3 防注入：用户输入 `<` 全量转义）。
             val sanitized = WorkspaceStreamFilter.escapeUserTag(prompt)
-            val events = exec.run(systemPrompt, sanitized, sink)
+            // 云路 HTTP 为阻塞语义：NetworkOnMainThreadException（真机 FATAL 实证）
+            // → run 切 IO 线程，事件回放回主线程（Compose 重组安全面）。
+            val events = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                exec.run(systemPrompt, sanitized, sink)
+            }
             events.forEach { apply(it, sink, workspaceFilter) }
             // Run 收尾：endRun 内建刷盘（≤40ms 缓冲残余立即落地）。
             sink.endRun()

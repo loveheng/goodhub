@@ -20,6 +20,26 @@ android {
         buildConfig = true
     }
 
+    // P5 云路直连默认配置（用户拍板：云端用 .env 默认配置）：构建期从仓根 .env
+    // 注入 TEST_LLM_* 三键；文件缺失/键缺席 → �串（装配面据此走 BYOK/降级路径）。
+    defaultConfig {
+        val envFile = rootProject.file("../.env")
+        val env = mutableMapOf<String, String>()
+        if (envFile.exists()) {
+            envFile.readLines().forEach { line ->
+                val idx = line.indexOf('=')
+                if (idx > 0) {
+                    val key = line.substring(0, idx).trim()
+                    val value = line.substring(idx + 1).trim().trim('"')
+                    env[key] = value
+                }
+            }
+        }
+        buildConfigField("String", "CLOUD_BASE_URL", "\"${env["TEST_LLM_BASE_URL"] ?: ""}\"")
+        buildConfigField("String", "CLOUD_MODEL", "\"${env["TEST_LLM_MODEL"] ?: ""}\"")
+        buildConfigField("String", "CLOUD_API_KEY", "\"${env["TEST_LLM_API_KEY"] ?: ""}\"")
+    }
+
     // S3 换线（2026-10-29）：cpp/ 探针三件（engine_probe/genie_smoke/
     // genie_session）随裸 Genie C API 链整体退役——推理后端 = geniex-android
     // AAR（Maven，自带 QNN 2.45 运行时全家桶）。
@@ -68,8 +88,9 @@ android {
         // 兼容拍板沿用 goodshare：Android 14+，不做低版本兼容
         minSdk = 34
         // P5｜4 构建链 Gradle-only：版本三件改显式值（原 flutter.* 引用）。
+        // versionCode 4020 ≥ Flutter 版 4019（真机升级覆盖）。
         targetSdk = 36
-        versionCode = 1
+        versionCode = 4020
         versionName = "1.0.0-p5"
     }
 

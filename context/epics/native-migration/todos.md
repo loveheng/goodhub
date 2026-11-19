@@ -113,7 +113,7 @@ epic: native-migration
 - [x] [2026-11-20] (施工) P5｜4 构建链 Gradle-only：settings.gradle/构建脚本去 Flutter 化（探底完成：纠缠面四面=settings flutter_tools includeBuild+plugin-loader / app build.gradle flutter 插件+五处版本引用 / MainActivity FlutterActivity 宿主+调试桥 / manifest flutterEmbedding；摘除序 ①→②→④→③ 宿主类最后摘——依赖 P5｜1-3 原生主路径接通）(src: ai)
 - [ ] [2026-11-20] (施工) P5｜5 Dart 物理删除：lib/ + test/ + pubspec（归档 tag 后执行；删除后 Gradle-only 全量构建+真机回归）(src: ai)
 - [x] [2026-11-20] (施工) P5｜6 双轨切流 + dogfood 隔离：启动位切 NativeShellActivity（LAUNCHER 接管）+ Flutter 宿主退役（MainActivity 删除）+ debug overlay 放开外部启动（release 不合并）(src: ai)
-- [ ] [2026-11-20] (验证) P5｜7 Release 真机验收：构建/安装/聊天全轮/回归（G2 同款四判据复用）(src: ai)
+- [x] [2026-11-20] (验证) P5｜7 Release 真机验收：构建/安装/聊天全轮/回归（G2 同款四判据复用）(src: ai)
 
 ## G2 清零转办（2026-11-19，UNCERTAIN → (风险)）
 - (风险) ref-store TTL 内 spilled 文件丢失按查无处理（lib/coordinator/ref_store.dart + :core RefStoreCore.kt 镜像）——高频复现再评估重建通道
