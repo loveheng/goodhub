@@ -27,8 +27,16 @@ plugins {
 
 include(":app")
 include(":core")
-// P4 设计 token 随迁（native-migration §3）：ConsoleTokens Compose 落地面
+// P4 设计 token 随迁（native-migration §3）：ConsoleTokens 随迁 Compose 落地面
 include(":core:tokens")
+
+// 真机 AI 调试桥（native-migration P4 基线采集接线）：纯 Kotlin AAR
+//（app_debug_bridge 仓 f56ff8f 起为 Android 原生实现），仅 debug 装配。
+includeBuild("/home/zzh/app/app_debug_bridge") {
+    dependencySubstitution {
+        substitute(module("com.appdebugbridge:library")).using(project(":library"))
+    }
+}
 
 // ---------------------------------------------------------------------------
 // 插件接入契约（AIDL）的唯一物理副本在独立仓 goodhub-mcp-sdk 的 :contract 模块。

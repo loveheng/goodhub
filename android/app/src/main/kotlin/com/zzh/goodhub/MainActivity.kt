@@ -1,6 +1,8 @@
 package com.zzh.goodhub
 
 import android.content.Intent
+import com.appdebugbridge.DebugBridge
+import com.appdebugbridge.ui.collectDebugUiTree
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -26,6 +28,37 @@ class MainActivity : FlutterActivity() {
         GenieXBridge.register(this, flutterEngine.dartExecutor.binaryMessenger)
         // 应用设置直达桥（ux-hardening P0-3 收尾）：goodhub/app_settings
         AppSettingsBridge.register(flutterEngine.dartExecutor.binaryMessenger, this)
+
+        // 真机 AI 调试桥（native-migration P4 基线采集）：仅 debug 装配。
+        // navigate 经 NavigationChannel 推 Flutter 路由（复用 goodhub://debug 白名单口径）。
+        if (BuildConfig.DEBUG) {
+            val routes = mapOf(
+                "settings" to { flutterEngine.navigationChannel.pushRoute("/debug/settings") },
+                "resource_center" to { flutterEngine.navigationChannel.pushRoute("/debug/resource_center") },
+                "memory_board" to { flutterEngine.navigationChannel.pushRoute("/debug/memory_board") },
+                "task_ledger" to { flutterEngine.navigationChannel.pushRoute("/debug/task_ledger") },
+                "update" to { flutterEngine.navigationChannel.pushRoute("/debug/update") },
+            )
+            DebugBridge(
+                uiTreeProvider = { collectDebugUiTree(window.decorView) },
+                screenshotProvider = { com.appdebugbridge.DebugScreenshot.capture(this) ?: ByteArray(0) },
+                actionHandler = { action, args ->
+                    when (action) {
+                        "navigate" -> {
+                            val page = args["page"] as? String
+                            if (page != null && routes.containsKey(page)) {
+                                runOnUiThread { routes[page]?.invoke() }
+                                "ok"
+                            } else {
+                                error("未登记的页面路由：$page")
+                            }
+                        }
+                        "ping" -> "pong"
+                        else -> error("未注入的动作：$action")
+                    }
+                },
+            ).also { it.start() }
+        }
     }
 
     // AI 调试直达（仅 debug/profile Manifest 声明 goodhub://debug 入口）：

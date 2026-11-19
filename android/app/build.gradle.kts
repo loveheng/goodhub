@@ -163,6 +163,9 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation(project(":core:tokens"))
+
+    // 真机 AI 调试桥（native-migration P4 基线采集）：仅 debug 装配（AAR 复合构建）
+    debugImplementation("com.appdebugbridge:library")
 }
 
 kotlin {
