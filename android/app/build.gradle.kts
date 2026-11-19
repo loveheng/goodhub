@@ -17,6 +17,8 @@ android {
         aidl = true
         // P4 Compose UI 平移（native-migration §3）
         compose = true
+        // BuildConfig.DEBUG（kDebugBuild 闸：debug 联调入口自闸）
+        buildConfig = true
     }
 
     // S3 换线（2026-10-29）：cpp/ 探针三件（engine_probe/genie_smoke/
