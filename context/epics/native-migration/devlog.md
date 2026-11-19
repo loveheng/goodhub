@@ -160,3 +160,7 @@ last-merge: 2026-11-18
 - [2026-11-19] [验证]: gradlew :app:compileDebugKotlin BUILD SUCCESSFUL + arch-guard-kotlin OK（聊天批余项 7 新文件）
 - [2026-11-20] [变更]: 聊天批真机验收：①装配壳首帧全渲染（双轨流空态+示例 chips+idle 胶囊+输入集群）②示例 chip 点击填入输入框生效（EmptyChatHint onExample）③发送链降级路径生效（source=null 走 onFlash）④全程 FATAL=0 进程存活。验收缺口两处：a) NativeShellActivity onFlash 空实现吞降级提示→已修 Toast 承载 b) GoodhubShell 与 ChatPage 双层 TopAppBar 嵌套（shell 顶栏+chat 顶栏同屏）→记挂账 UI 调优。附带：debug-only manifest overlay 放开 NativeShellActivity exported（tools:replace 合并，release 不合并混态口径不破）
 - [2026-11-20] [验证]: 真机（Ace 6，debug）装配壳四屏截图 + logcat FATAL=0 + 进程存活
+- [2026-11-20] [变更]: P5｜0 备份归档落地：归档 tag pre-p5-dart-archive 打在 P5 拆解登记提交上（f5d5706）——Dart 面完整回溯锚（lib/ 39 UI + 61 coordinator 文件），物理删除后可 tag 复原；归档口径=tag 锚 + 远端推送随下次 git push 同步
+- [2026-11-20] [验证]: git tag pre-p5-dart-archive 打点成功（git tag 列表确认）
+- [2026-11-20] [变更]: P5｜4 构建链 Gradle-only 探底：Flutter 纠缠面四面清点——①settings.gradle：flutterSdkPath 解析+includeBuild flutter_tools+flutter-plugin-loader 插件 ②app/build.gradle.kts：flutter-gradle-plugin 插件+flutter.compileSdk/ndk/targetSdk/versionCode/versionName 五处版本引用+flutter{} 块 ③MainActivity：FlutterActivity 宿主+调试桥 navigate 推 Flutter 路由（整类随双轨切流退役）④AndroidManifest：flutterEmbedding meta-data。摘除顺序依赖：构建链摘除须在 P5｜1-3 原生主路径全量接通后执行（当前聊天主路径仍依赖 Flutter 宿主），归 P5｜4 施工时按 ①→②→④→③ 序（宿主类最后摘）
+- [2026-11-20] [验证]: 探底只读：settings.gradle/app build.gradle.kts/MainActivity/AndroidManifest 四面耦合点实读确认
