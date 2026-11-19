@@ -34,7 +34,11 @@ class NativeShellActivity : ComponentActivity() {
                     GoodhubShell(
                         onFlash = { msg ->
                             // 跨页瞬态提示承载（验收缺口修补：原空实现吞降级提示）。
-                            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(
+                                this@NativeShellActivity,
+                                msg,
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
                         },
                     )
                 }

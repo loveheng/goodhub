@@ -5,30 +5,38 @@ import goodhub.core.loop.LoopFinished
 import goodhub.core.loop.LoopTextDelta
 import goodhub.core.loop.LoopToolCallFinished
 import goodhub.core.loop.LoopToolCallStarted
+import goodhub.core.memory.MemoryStoreView
+import goodhub.core.memory.WorkspaceStateStoreView
+import goodhub.core.memory.WorkspaceStreamFilter
 import goodhub.core.track.CallCardPhase
 import goodhub.core.track.TrackCall
 import goodhub.core.track.TrackNote
 import goodhub.core.track.TrackNoticeCategory
 import goodhub.core.track.TrackUser
+import com.zzh.goodhub.chat.ChatRunOrchestratorKt
+import com.zzh.goodhub.chat.ChatSessionServiceKt
+import com.zzh.goodhub.chat.ConversationMetaKt
+import com.zzh.goodhub.chat.RouterView
 import com.zzh.goodhub.ui.primitives.CapsuleTone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * 聊天页编排桥（native-migration 聊天批⑥，chat_run_orchestrator/
+ * 聊天页编排桥（native-migration 聊天批⑥ + P5｜1b，chat_run_orchestrator/
  * chat_send_use_case 的 Kotlin 对位最小可跑面）：把 [ChatPageUiSource] 发送链
  * 接到 :core AgentLoop（引擎 + 执行链经 mcpbridge McpRuntimeAssembler 装配），
  * Loop 事件流映射到轨道三件事（窗口角色）。
+ *
+ * P5｜1b 贯通：send 链经 [ChatRunOrchestratorKt.plan] 组装（In-band 提取面 +
+ * 记忆冷热分层 systemTail + 静态前缀 + maskTool）→ executor.run → 事件映射 →
+ * Run 收尾（writebackSlot + persistCurrent 存证 + markRunEnded TTL 起点）。
  *
  * 事件→轨道映射（chat-interaction §2 子集）：
  * - LoopTextDelta → 流式文本缓冲（40ms 节拍，保序铁律在 controller 内建）；
  * - LoopToolCallStarted → TrackCall 插卡（running 相位）；
  * - LoopToolCallFinished → patch 终态（success/failed + 结果全文）；
  * - LoopFinished → endRun + done 相位 + 完成通告。
- *
- * 记忆内核/冷热分层/slot 写回/混合路由编排（orchestrator 全量面）随 P5 收口批
- * 接线——当前桥走 AgentLoop 直连最小环（文本轮 + 工具轮可见）。
  */
 
 /** AgentLoop 事件面注入位（Run 执行器：装配 + run + abort 归编排核）。 */
@@ -40,9 +48,18 @@ interface ChatRunExecutor {
     fun abort()
 }
 
+/** 编排依赖注入位（记忆/路由/会话持久化；null 面 = 降级渲染态）。 */
+data class ChatRunDeps(
+    val memoryStore: MemoryStoreView,
+    val wsStates: WorkspaceStateStoreView?,
+    val router: RouterView,
+)
+
 /** 聊天页编排桥（[ChatPageUiSource] 生产实现骨架）。 */
 class ChatRunBridge(
     private val executor: ChatRunExecutor?,
+    private val deps: ChatRunDeps? = null,
+    private val sessionService: ChatSessionServiceKt? = null,
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Main),
 ) : ChatPageUiSource {
 
@@ -52,13 +69,17 @@ class ChatRunBridge(
             "只读工具会静默执行，写操作需用户在确认卡批准；用户偏好可写入宿主记忆" +
             "（只记稳定事实，禁记临时数据），回答使用中文。"
 
-    private val _conversations = mutableListOf<ConversationMetaUi>()
+    private val orchestrator = ChatRunOrchestratorKt()
+
+    private val _conversations = mutableListOf<ConversationMetaKt>()
     private var _currentId: String? = null
 
     /** 活跃 Run 的活动工具卡（Started 插卡 / Finished patch 同引用）。 */
     private var activeCall: TrackCall? = null
 
-    override suspend fun conversations(): List<ConversationMetaUi> = _conversations.toList()
+    override suspend fun conversations(): List<ConversationMetaUi> = _conversations.map {
+        ConversationMetaUi(id = it.id, title = it.title, updatedAt = it.updatedAt, messageCount = it.messageCount)
+    }
 
     override suspend fun currentId(): String? = _currentId
 
@@ -72,11 +93,65 @@ class ChatRunBridge(
             currentRun = sink.beginRun(System.currentTimeMillis())
             // 用户轮次插卡（发送即插）。
             sink.addEntry(TrackUser(prompt))
-            val events = exec.run(systemPrompt, prompt, sink)
-            events.forEach { apply(it, sink) }
+            // —— P5｜1b 编排 plan 组装（记忆内核接线 + 冷热分层 + 静态前缀）——
+            var systemPrompt = systemPrompt
+            var workspaceFilter = goodhub.core.memory.WorkspaceStreamFilter()
+            val deps = deps
+            if (deps != null) {
+                val plan = orchestrator.plan(
+                    router = deps.router,
+                    memoryStore = deps.memoryStore,
+                    wsStates = deps.wsStates,
+                    conversationId = _currentId ?: "",
+                    transcriptText = prompt,
+                    transcriptRounds = 0,
+                    baseSystemPrompt = systemPrompt,
+                    onCapsule = { key, value, action, scope, _ ->
+                        sink.addEntry(
+                            goodhub.core.track.TrackMemoryCapsule(key = key, value = value),
+                        )
+                        // 撤销回调挂载归窗口（TrackMemoryCapsule.onUndo 经桥面回填）。
+                        if (action == "remove") {
+                            sink.addEntry(
+                                TrackNote("已撤销记忆：$key", danger = false, category = TrackNoticeCategory.process),
+                            )
+                        }
+                    },
+                    onWriteFailure = { key, scope ->
+                        sink.addEntry(
+                            TrackNote(
+                                "记忆写入失败：$key",
+                                danger = true,
+                                category = TrackNoticeCategory.error,
+                            ),
+                        )
+                    },
+                    // 结构化段剥离 FSM（onText 经 plan 构造期注入）：模型尾段
+                    // workspace_update 直通流文本（不闪烁在气泡）。
+                    onText = { delta -> sink.appendStreamText(delta, runOf()) },
+                )
+                systemPrompt = plan.systemPrompt + plan.memSection +
+                    (plan.contextFooter?.let { "\n\n$it" } ?: "")
+                workspaceFilter = plan.workspaceFilter
+                plan.slotNotice?.let {
+                    sink.addEntry(TrackNote(it, danger = true, category = TrackNoticeCategory.fact))
+                }
+            }
+            // 发送边界消毒（§9.3 防注入：用户输入 `<` 全量转义）。
+            val sanitized = WorkspaceStreamFilter.escapeUserTag(prompt)
+            val events = exec.run(systemPrompt, sanitized, sink)
+            events.forEach { apply(it, sink, workspaceFilter) }
             // Run 收尾：endRun 内建刷盘（≤40ms 缓冲残余立即落地）。
             sink.endRun()
             sink.setPill("done", CapsuleTone.l1)
+            // —— P5｜1b Run 收尾三件：slot 写回 + 会话存证 + TTL 起点 ——
+            val depsNotNull = deps
+            val svc = sessionService
+            if (depsNotNull != null && svc != null) {
+                orchestrator.writebackSlot(depsNotNull.router, sessionFor())
+                svc.persistIfAny(TrackEntryCodecBridge.encodeTrack(sink.flushedTracks))
+                orchestrator.markRunEnded()
+            }
         }
     }
 
@@ -84,11 +159,16 @@ class ChatRunBridge(
         executor?.abort()
     }
 
+    /** 会话内核态（懒建：首个任务起经 archive.ensureCurrent 落盘）。 */
+    private fun sessionFor(): goodhub.core.session.ConversationSession = sessionService!!.session
+
     /** Loop 事件 → 轨道映射（保序铁律由 controller 内建：非文本入轨前先刷缓冲）。 */
-    private fun apply(event: AgentLoopEvent, sink: ChatStatusController) {
+    private fun apply(event: AgentLoopEvent, sink: ChatStatusController, filter: WorkspaceStreamFilter) {
         when (event) {
             is LoopTextDelta -> sink.appendStreamText(event.text, runOf())
             is LoopToolCallStarted -> {
+                // tool-call 轮结算挂用（§3.3 中止规则）：清缓冲 + 禁止本段提交。
+                filter.cancelCommit()
                 val call = TrackCall(event.call.name).also { activeCall = it }
                 sink.addEntry(call)
             }
@@ -114,4 +194,12 @@ class ChatRunBridge(
         currentRun?.let { return it }
         return ChatRunId(0).also { currentRun = it }
     }
+}
+
+/** TrackEntry → JSON 编码桥（轨道存证边界；controller 侧零 track 包耦合）。 */
+object TrackEntryCodecBridge {
+    fun encodeTrack(tracks: List<goodhub.core.track.TrackEntry>): List<Map<String, Any?>> =
+        goodhub.core.track.TrackEntryCodec.encode(tracks).map { obj ->
+            obj.entrySet().associate { it.key to it.value as? Any }
+        }
 }

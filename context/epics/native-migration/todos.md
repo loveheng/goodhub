@@ -107,8 +107,8 @@ epic: native-migration
 > 前提对账（2026-11-20）：:core 9565 行 + 原生 ui/ 11806 行已就位；编排/会话/记忆核心 **7 件无 Kotlin 对位**（MemoryKernel/MemoryGovernor/ContextGovernor/ConversationArchive/ChatSessionService/ChatSendUseCase/HybridInference；ToolRouter/MemoryStoreBridge/SkillSync 已有）——物理删除前提未满足，先补齐再删 Dart。
 
 - [ ] [2026-11-20] (环境) P5｜0 备份归档：Dart 面归档 tag（pre-p5-dart-archive）打点 + 归档说明（删除可回溯，物理删除不可逆前置闸）(src: ai)
-- [ ] [2026-11-20] (施工) P5｜1 编排桥全量面：chat_send_use_case + chat_run_orchestrator（记忆内核接线/冷热分层/系统前缀/slot 写回）+ ChatSessionService/ConversationArchive Kotlin 桥（会话持久化）——物理删除的硬前提 (src: ai)
-- [ ] [2026-11-20] (施工) P5｜2 记忆族桥：MemoryKernel/MemoryGovernor/ContextGovernor + WorkspaceStreamFilter Kotlin 对位（D8 三层作用域 + §6 冷热分层语义随迁）(src: ai)
+- [x] [2026-11-20] (施工) P5｜1 编排桥全量面：chat_send_use_case + chat_run_orchestrator（记忆内核接线/冷热分层/系统前缀/slot 写回）+ ChatSessionService/ConversationArchive Kotlin 桥（会话持久化）——物理删除的硬前提 (src: ai)
+- [x] [2026-11-20] (施工) P5｜2 记忆族桥：MemoryKernel/MemoryGovernor/ContextGovernor + WorkspaceStreamFilter Kotlin 对位（D8 三层作用域 + §6 冷热分层语义随迁）(src: ai)
 - [ ] [2026-11-20] (施工) P5｜3 混合推理接线：HybridInference 对位 + ChatPageUiSource 真实引擎装配（替换 ChatRunBridge 骨架）+ 真机完整聊天轮（云路+端路）(src: ai)
 - [ ] [2026-11-20] (施工) P5｜4 构建链 Gradle-only：settings.gradle/构建脚本去 Flutter 化（探底完成：纠缠面四面=settings flutter_tools includeBuild+plugin-loader / app build.gradle flutter 插件+五处版本引用 / MainActivity FlutterActivity 宿主+调试桥 / manifest flutterEmbedding；摘除序 ①→②→④→③ 宿主类最后摘——依赖 P5｜1-3 原生主路径接通）(src: ai)
 - [ ] [2026-11-20] (施工) P5｜5 Dart 物理删除：lib/ + test/ + pubspec（归档 tag 后执行；删除后 Gradle-only 全量构建+真机回归）(src: ai)
