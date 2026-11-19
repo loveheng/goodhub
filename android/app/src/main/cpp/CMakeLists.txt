@@ -17,6 +17,10 @@ add_library(gdw SHARED engine_data_worker.cpp)
 # 主进程数据面消费；本库 = :engine 进程 SIGSEGV/SIGABRT/SIGBUS 落盘。
 add_library(engine_tombstone SHARED engine_tombstone.cpp)
 
+# rich_text Rust 核心 JNI 桥（native-migration P4）：dlopen 运行时绑定
+# librich_text_uniffi.so（jniLibs 打包），无链接期依赖。
+add_library(rich_text_core SHARED rich_text_core.c)
+
 target_compile_options(gdw PRIVATE -Wall -Wextra)
 target_compile_options(engine_tombstone PRIVATE -Wall -Wextra)
 target_include_directories(gdw PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

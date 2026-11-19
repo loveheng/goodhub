@@ -1,7 +1,13 @@
 # 端侧引擎原生库与模型资产落位说明（on-device · S3 geniex-android 换线后）
 
-> **当前状态（2026-10-29 S3 换线）**：本目录**不再放置任何 `.so`**——推理
-> 后端 = 官方 `geniex-android` 0.3.5 AAR（Maven
+> **rich_text 解析核心（2026-11-19 P4 新增）**：本目录自 P4 起承载
+> `librich_text_uniffi.so`（arm64-v8a / armeabi-v7a）——Markdown 子集块级
+> 解析 Rust 核心（方案 B 单一事实源），经 JNI shim `rich_text_core.c` dlopen
+> 绑定；来源 = rich_text 仓 native 构建产物，升级随该仓重出。与下述推理
+> 后端库族无关；推理后端不回本目录（AAR 分发，见下）。
+
+> **当前状态（2026-10-29 S3 换线）**：推理后端 = 官方 `geniex-android`
+> 0.3.5 AAR（Maven
 > `com.qualcomm.qti:geniex-android`，官方 GenieX Chat 同款管线），自带 QNN
 > 2.45 运行时全家桶（libQnnHtp/libQnnHtpV79Stub/libQnnHtpV79Skel/
 > libQnnSystem/libQnnHtpNetRunExtensions 等）与 libgeniex-proc 调度层，随
