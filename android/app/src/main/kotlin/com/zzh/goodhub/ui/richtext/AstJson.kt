@@ -15,10 +15,21 @@ object AstJson {
     /** 块树 JSON → Kotlin 模型列表。 */
     fun decodeBlocks(json: String): List<RichBlock> {
         val decoded = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
-        return (0 until decoded.length()).map { decodeBlock(decoded.getJSONObject(it)) }
+        return (0 until decoded.length()).map { decodeEntry(decoded.get(it)) }
     }
 
-    fun decodeBlock(m: JSONObject): RichBlock {
+    /** 单元素分发：裸字符串 = serde 单元变体（仅 Divider）；Map = 带参变体。 */
+    private fun decodeEntry(e: Any): RichBlock = if (e is String) {
+        when (e) {
+            "Divider" -> DividerBlock()
+            // 未知单元变体降级为段落（降级铁律：不丢内容）。
+            else -> ParagraphBlock(listOf(InlineText("")))
+        }
+    } else {
+        decodeBlock(e as org.json.JSONObject)
+    }
+
+    fun decodeBlock(m: org.json.JSONObject): RichBlock {
         // 外部标签：一个键值对
         val name = m.keys().next()
         val p = m.opt(name)

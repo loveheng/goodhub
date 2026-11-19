@@ -105,7 +105,9 @@ void main() {
   testWidgets('空态渲染 + 新增模型（profile 落库 + 密钥走安全存储不入 profile）',
       (tester) async {
     await pumpHall(tester);
-    expect(find.text('（暂无模型配置——未接入云端模型，仅端侧路径）'), findsOneWidget);
+    // debug 默认测试引擎（用户拍板 2026-11-19）：空配置时注入「默认测试模型」，
+    // 空态文案不再出现（release 恒空）。
+    expect(find.text('默认测试模型'), findsOneWidget);
     expect(find.text('云端引擎（自带 API Key）'), findsOneWidget,
         reason: 'P1-7：标题去 BYOK 黑话');
 
@@ -125,12 +127,14 @@ void main() {
     String? storedKey;
     await tester.runAsync(() async {
       saved = await byokStore.load();
-      storedKey = await byokStore.apiKey(saved.first.id);
+      storedKey = await byokStore.apiKey(saved.last.id);
     });
-    expect(saved.single.model, 'deepseek-chat');
-    expect(saved.single.temperature, 0.2);
+    // debug 默认测试引擎在场（空配置注入）→ 新增 profile 落库为第二条。
+    expect(saved.length, 2, reason: 'debug 默认测试模型 + 新增');
+    expect(saved.last.model, 'deepseek-chat');
+    expect(saved.last.temperature, 0.2);
     expect(storedKey, 'sk-secret-1', reason: '密钥进安全存储');
-    expect(saved.single.toJson().toString(), isNot(contains('sk-secret')),
+    expect(saved.last.toJson().toString(), isNot(contains('sk-secret')),
         reason: '密钥纪律：profile 明文不含密钥');
   });
 
@@ -241,6 +245,7 @@ void main() {
 
     List<ByokProfile> saved = const [];
     await tester.runAsync(() async => saved = await byokStore.load());
-    expect(saved, isEmpty);
+    // debug 默认测试引擎在场：残缺表单不落库，load 仅返回注入的默认 profile。
+    expect(saved.single.id, 'byok-default-test');
   });
 }
