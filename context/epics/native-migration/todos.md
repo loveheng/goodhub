@@ -98,6 +98,10 @@ epic: native-migration
 - [x] [2026-11-19] (施工) 聊天批｜7 ChatPage 对位（2069 行：聊天流+输入区+状态切片+确认卡触发链）+ GoodhubShell 主页换装 (src: ai)
 - [ ] [2026-11-19] (验证) 聊天批｜8 批次回归：compileDebugKotlin + arch-guard + 真机聊天一轮（端侧+云路）(src: ai)
 
+## 聊天批真机验收挂账（2026-11-20）
+- (风险) GoodhubShell 与 ChatPage 双层 TopAppBar 嵌套同屏（shell 顶栏 + chat 顶栏）——装配壳导航编排 UI 调优批收口
+- (风险) Toast 降级提示截图两轮均未捕获（时序或弹窗被系统层遮挡）——复验时人眼确认
+
 ## G2 清零转办（2026-11-19，UNCERTAIN → (风险)）
 - (风险) ref-store TTL 内 spilled 文件丢失按查无处理（lib/coordinator/ref_store.dart + :core RefStoreCore.kt 镜像）——高频复现再评估重建通道
 - (风险) geniex 管线 create 阶段不可取消，中止无效时进程仍可能被 SIGKILL（EngineService.startLoadMemMonitor）——以 availMem 日志证据链定装载存活阈值

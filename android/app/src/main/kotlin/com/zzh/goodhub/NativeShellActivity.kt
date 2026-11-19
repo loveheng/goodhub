@@ -31,7 +31,12 @@ class NativeShellActivity : ComponentActivity() {
             setContent {
                 var appTheme by remember { mutableStateOf(saved ?: AppTheme.warm) }
                 GoodhubTheme(appTheme) {
-                    GoodhubShell(onFlash = { /* flash 走页面内错误态；跨页提示归 P5 */ })
+                    GoodhubShell(
+                        onFlash = { msg ->
+                            // 跨页瞬态提示承载（验收缺口修补：原空实现吞降级提示）。
+                            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                    )
                 }
             }
         }

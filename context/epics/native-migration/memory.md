@@ -31,5 +31,5 @@ last-merge: 2026-11-18
 - 断言面：向量 35 case（stream 10/hybrid 16/tool_accum 9）+ 源 golden 回归全绿；analyze 0 issue
 
 ## 断点
-- [断点] 下一步：聊天批①-⑦全切片收官（轨道模型/状态控制器/卡片件/面板件/会话抽屉/编排桥最小可跑面/ChatPage 壳换装，编译绿 arch-guard OK）；下一步：真机聊天批验收（NativeShellActivity 聊天一轮：文本轮+工具轮+确认卡触发链）→ 通过即进 P5 退役段（Dart 物理删除/构建链 Gradle-only/双轨切流）；挂账不变：#4 confirm-gate 像素基线深状态、真机对拍验收、观察项两项
+- [断点] 下一步：聊天批真机验收通过（装配壳渲染/空态示例/降级路径/无崩溃；onFlash 缺口已修 Toast 承载；挂账：双层 TopAppBar 嵌套 UI 调优、Toast 复验）→ 下一步 P5 退役段开工（Dart 物理删除/构建链 Gradle-only/双轨切流/dogfood 隔离）
 - [G2 签字] 2026-11-19 用户签字通过（机械判据四项全绿：测试/向量集 + UNCERTAIN 清零 + 像素基线同态对比四屏 ≤0.42%、drawer/settings 超标项掩码定性为内容态差异 + release(4018) 冒烟 FATAL=0）。**Dart 绝对只读单向阀自此生效**：lib/ 冻结为只读参考面，混态不对外发布；后续走 P4（只发布规范级）/P5 收口
