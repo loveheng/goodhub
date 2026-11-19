@@ -31,5 +31,5 @@ last-merge: 2026-11-18
 - 断言面：向量 35 case（stream 10/hybrid 16/tool_accum 9）+ 源 golden 回归全绿；analyze 0 issue
 
 ## 断点
-- [断点] 下一步：P5｜0 归档 + P5｜1a 会话持久化桥 + P5｜2 记忆族桥 + P5｜1b 编排全量面收官（compileDebugKotlin/:core:compileKotlin 绿 + arch-guard OK）；下一步 P5｜3 混合推理接线（EngineFace→:core Engine 适配器 + ChatRunDeps 生产装配接 McpRuntimeAssembler + 真机完整聊天轮云路+端路）→ P5｜4-5 构建链摘除与 Dart 物理删除（删除前经用户签字）；挂账不变
+- [断点] 下一步：P5｜0-4+6 收官（归档 tag/会话持久化桥/记忆族桥/编排全量面/云路直连装配/构建链 Gradle-only/启动位切流，编译绿+arch-guard OK+真机渲染正常 FATAL=0）；停：P5｜5 Dart 物理删除（签字项）与 P5｜7 Release 验收（云路真机轮待 BYOK 配置：Flutter 安全存储的 profile 原生读不到，需设置页配 BYOK 或配置迁移）；挂账不变
 - [G2 签字] 2026-11-19 用户签字通过（机械判据四项全绿：测试/向量集 + UNCERTAIN 清零 + 像素基线同态对比四屏 ≤0.42%、drawer/settings 超标项掩码定性为内容态差异 + release(4018) 冒烟 FATAL=0）。**Dart 绝对只读单向阀自此生效**：lib/ 冻结为只读参考面，混态不对外发布；后续走 P4（只发布规范级）/P5 收口

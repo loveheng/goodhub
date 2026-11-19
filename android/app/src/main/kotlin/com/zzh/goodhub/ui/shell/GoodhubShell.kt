@@ -1,6 +1,7 @@
 package com.zzh.goodhub.ui.shell
 
 import androidx.compose.foundation.clickable
+import com.zzh.goodhub.ui.chat.ChatPageUiSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -63,7 +64,10 @@ enum class ShellPage(val title: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GoodhubShell(onFlash: (String) -> Unit = {}) {
+fun GoodhubShell(
+    onFlash: (String) -> Unit = {},
+    chatSource: ChatPageUiSource? = null,
+) {
     val t = LocalConsoleTokens.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -151,7 +155,7 @@ fun GoodhubShell(onFlash: (String) -> Unit = {}) {
                     ShellPage.TASK_LEDGER -> com.zzh.goodhub.ui.pages.TaskLedgerPage(null)
                     ShellPage.UPDATE -> com.zzh.goodhub.ui.pages.UpdatePage(null, onFlash)
                     null -> com.zzh.goodhub.ui.chat.ChatPage(
-                        source = null, // 编排桥（chat_session_service/run_orchestrator 对位）归聊天批⑥
+                        source = chatSource,
                         onOpenPage = { page ->
                             push(
                                 when (page) {

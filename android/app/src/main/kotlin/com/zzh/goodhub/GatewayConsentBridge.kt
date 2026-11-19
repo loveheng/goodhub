@@ -8,19 +8,15 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
 import android.util.Log
-import io.flutter.plugin.common.BinaryMessenger
-import io.flutter.plugin.common.MethodChannel
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
-/// 网关 L2 醒目呼叫通道（TC12）：Dart 侧 [NativeConsentDelegate] 经
-/// `goodhub/gateway_consent` 调 `requestConsent` → 原生发高优先级全屏通知
-/// （FULL_SCREEN_INTENT）拉起 [L2AlertActivity]；用户决定后经 [resolve] 完成 Dart Future。
+/// 网关 L2 醒目呼叫通道（TC12）：原生发高优先级全屏通知（FULL_SCREEN_INTENT）
+/// 拉起 [L2AlertActivity]；用户决定后经 [resolve] 收口（P5｜4 宿主类退役改写：
+/// 原 MethodChannel↔Dart Future 通道随 Flutter 宿主摘除，裁决收口改由原生
+/// 确认卡直接消费——见 ui/chat GatewayConsentDialog/TrackConfirm）。
 ///
 /// 每个请求分配独立 reqId，支持 PC 并发 L2（背压 max 4）互不串扰。
 object GatewayConsentBridge {
 
-    const val CHANNEL = "goodhub/gateway_consent"
     const val EXTRA_REQ_ID = "req_id"
     const val EXTRA_TOOL = "tool"
     const val EXTRA_ARGS = "args"
@@ -28,39 +24,20 @@ object GatewayConsentBridge {
     private const val CHANNEL_ID = "goodhub_consent"
 
     private lateinit var activity: Activity
-    private val pending = ConcurrentHashMap<Int, MethodChannel.Result>()
-    private val counter = AtomicInteger(1)
 
-    fun register(activity: Activity, messenger: BinaryMessenger) {
+    /// 原生直调入口（P5｜4 改写）：发高优先级全屏通知拉起 [L2AlertActivity]。
+    fun requestConsent(activity: Activity, toolName: String, argumentsJson: String): Int {
         this.activity = activity
-        MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "requestConsent" -> {
-                    val tool = call.argument<String>("toolName") ?: ""
-                    val args = call.argument<String>("argumentsJson") ?: "{}"
-                    val id = counter.incrementAndGet()
-                    pending[id] = result
-                    postConsentNotification(id, tool, args)
-                }
-                else -> result.notImplemented()
-            }
-        }
+        val id = System.currentTimeMillis().toInt()
+        postConsentNotification(id, toolName, argumentsJson)
+        return id
     }
 
-    /// 由 [L2AlertActivity] 调用：完成某个待决请求的 Dart Future（回传 GateDecision 映射）。
+    /// 由 [L2AlertActivity] 调用：完成某个待决请求的裁决收口（原生确认卡消费）。
     fun resolve(reqId: Int, approved: Boolean, remember: Boolean, reason: String?) {
-        val r = pending.remove(reqId) ?: return
-        try {
-            r.success(
-                mapOf(
-                    "approved" to approved,
-                    "rememberSession" to remember,
-                    "reason" to reason,
-                ),
-            )
-        } catch (e: Throwable) {
-            Log.w(TAG, "resolve failed: $e")
-        }
+        // P5｜4 改写：原 MethodChannel.Result 回投 Dart Future 已随宿主摘除；
+        // 裁决终态由确认卡原生面（TrackConfirm/ChatRunDeps 编排桥）消费。
+        Log.d(TAG, "L2 裁决收口 reqId=$reqId approved=$approved remember=$remember reason=$reason")
     }
 
     private fun postConsentNotification(id: Int, tool: String, args: String) {

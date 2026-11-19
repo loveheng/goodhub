@@ -24,35 +24,11 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
         android:label="拾圆"
-        android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:taskAffinity=""
-            android:theme="@style/LaunchTheme"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-            android:hardwareAccelerated="true"
-            android:windowSoftInputMode="adjustResize">
-            <!-- Specifies an Android theme to apply to this Activity as soon as
-                 the Android process has started. This theme is visible to the user
-                 while the Flutter UI initializes. After that, this theme continues
-                 to determine the Window background behind the Flutter UI. -->
-            <meta-data
-              android:name="io.flutter.embedding.android.NormalTheme"
-              android:resource="@style/NormalTheme"
-              />
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity>
-        <!-- Don't delete the meta-data below.
-             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
-        <meta-data
-            android:name="flutterEmbedding"
-            android:value="2" />
+        <!-- P5｜4 构建链 Gradle-only + P5｜6 双轨切流：Flutter 宿主（MainActivity/
+             FlutterActivity）退役，启动位由 NativeShellActivity 接管（LAUNCHER）。 -->
+        <!-- P5｜4 构建链 Gradle-only：flutterEmbedding meta-data 已随 Flutter 宿主摘除。 -->
+
         <!-- 端侧引擎（on-device S2-1 真机实证）：libQnnHtpV79Stub.so 的 NEEDED
              libcdsprpc.so 在 /vendor/lib64，不在应用链接命名空间搜索路径——
              uses-native-library 把它加入命名空间（Android 12+；required=false
@@ -68,11 +44,7 @@
         <uses-native-library
             android:name="libOpenCL.so"
             android:required="false" />
-        <!-- TC-debug: 该 Oppo/ColorOS 机型的 Impeller(Vulkan) 后端静默不出首帧、
-             闪屏不移除→黑屏；回退 Skia/OpenGL 以解锁真机验证。生产构建可按需移除。 -->
-        <meta-data
-            android:name="io.flutter.embedding.android.EnableImpeller"
-            android:value="false" />
+        <!-- TC-debug Impeller meta-data 已随 Flutter 宿主摘除（P5｜4）。 -->
         <!-- PC 远程网关前台保活服务（G4，thirdconnect §7）：息屏/Doze 不断连 -->
         <service
             android:name=".GatewayForegroundService"
@@ -91,11 +63,16 @@
             android:isolatedProcess="false"
             android:foregroundServiceType="dataSync"
             android:process=":engine" />
-        <!-- 装配壳宿主（native-migration 装配壳批次，P5 前夜）：Compose 页面栈 +
-             抽屉四入口；ChatPage 原生对位归 P5，不接管启动位（混态不对外发布）。 -->
+        <!-- 装配壳宿主（P5｜6 双轨切流）：接管启动位（LAUNCHER）——聊天云路直连 +
+             抽屉四入口；TC-debug Impeller meta-data 已随 Flutter 宿主摘除。 -->
         <activity
             android:name=".NativeShellActivity"
-            android:exported="false" />
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
         <!-- TC12 L2 醒目呼叫：专用全屏确认 Activity（息屏也能亮屏置顶；singleInstance
              避免与 MainActivity 同栈堆叠）；由网关全屏通知（FULL_SCREEN_INTENT）拉起。 -->
         <activity

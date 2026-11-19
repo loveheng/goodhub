@@ -3,14 +3,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
     // P4 Compose UI（native-migration §3）：编译器插件随 Kotlin 2.4.0 同版本
     id("org.jetbrains.kotlin.plugin.compose")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
-    id("dev.flutter.flutter-gradle-plugin")
 }
 
 android {
     namespace = "com.zzh.goodhub"
-    compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // P5｜4 构建链 Gradle-only：flutter.* 版本引用改显式值（摘除 flutter-gradle-plugin）。
+    compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     buildFeatures {
         // 端侧引擎控制面 AIDL（on-device S1-2）：IOnDeviceEngineService
@@ -68,13 +67,10 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // 兼容拍板沿用 goodshare：Android 14+，不做低版本兼容
         minSdk = 34
-        targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
-        versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        // P5｜4 构建链 Gradle-only：版本三件改显式值（原 flutter.* 引用）。
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0.0-p5"
     }
 
     buildTypes {
@@ -117,6 +113,10 @@ android {
 }
 
 dependencies {
+    // P5｜4 构建链 Gradle-only：androidx.activity 原由 flutter-gradle-plugin
+    // 传递引入，摘除后显式声明（ComposeView 宿主 ComponentActivity 面）。
+    implementation("androidx.activity:activity:1.9.3")
+
     // :engine 数据面 TokenRingBuffer JVM 单测（on-device S1-3）。
     testImplementation("junit:junit:4.13.2")
 
@@ -174,6 +174,4 @@ kotlin {
     }
 }
 
-flutter {
-    source = "../.."
-}
+// P5｜4 构建链 Gradle-only：flutter{} 源指向块随 flutter-gradle-plugin 一并摘除。

@@ -46,6 +46,9 @@ interface ChatRunExecutor {
 
     /** 中止在途 Run（幂等）。 */
     fun abort()
+
+    /** ToolResult 回填（轮间 transcript 配对：Assistant(toolCalls) → ToolResult*）。 */
+    fun appendToolResult(call: goodhub.core.loop.ToolCall, result: goodhub.core.loop.ToolResult) {}
 }
 
 /** 编排依赖注入位（记忆/路由/会话持久化；null 面 = 降级渲染态）。 */
@@ -164,6 +167,7 @@ class ChatRunBridge(
 
     /** Loop 事件 → 轨道映射（保序铁律由 controller 内建：非文本入轨前先刷缓冲）。 */
     private fun apply(event: AgentLoopEvent, sink: ChatStatusController, filter: WorkspaceStreamFilter) {
+        val exec = executor ?: return
         when (event) {
             is LoopTextDelta -> sink.appendStreamText(event.text, runOf())
             is LoopToolCallStarted -> {
@@ -177,6 +181,8 @@ class ChatRunBridge(
                     phase = if (event.result.isError) CallCardPhase.failed else CallCardPhase.success,
                     resultText = event.result.content,
                 )
+                // 轮间 transcript 配对回填（Assistant(toolCalls) → ToolResult*）。
+                exec.appendToolResult(goodhub.core.loop.ToolCall(event.call.id, event.call.name), event.result)
             }
             is LoopFinished -> {
                 sink.setPill("done", CapsuleTone.l1)
