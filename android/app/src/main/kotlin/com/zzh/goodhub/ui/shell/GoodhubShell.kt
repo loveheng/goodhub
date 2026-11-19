@@ -150,19 +150,20 @@ fun GoodhubShell(onFlash: (String) -> Unit = {}) {
                     ShellPage.MEMORY_BOARD -> com.zzh.goodhub.ui.pages.MemoryBoardPage(null)
                     ShellPage.TASK_LEDGER -> com.zzh.goodhub.ui.pages.TaskLedgerPage(null)
                     ShellPage.UPDATE -> com.zzh.goodhub.ui.pages.UpdatePage(null, onFlash)
-                    null -> Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = "ChatPage 原生对位归 P5",
-                            style = TextStyle(fontSize = Fsz.note, color = t.terminalMuted),
-                        )
-                        Text(
-                            text = "聊天请回 Flutter 宿主（MainActivity）",
-                            style = TextStyle(fontSize = Fsz.micro, color = t.terminalMuted),
-                        )
-                    }
+                    null -> com.zzh.goodhub.ui.chat.ChatPage(
+                        source = null, // 编排桥（chat_session_service/run_orchestrator 对位）归聊天批⑥
+                        onOpenPage = { page ->
+                            push(
+                                when (page) {
+                                    com.zzh.goodhub.ui.chat.ChatUtilityPage.SETTINGS -> ShellPage.SETTINGS
+                                    com.zzh.goodhub.ui.chat.ChatUtilityPage.RESOURCE_CENTER -> ShellPage.RESOURCE_CENTER
+                                    com.zzh.goodhub.ui.chat.ChatUtilityPage.TASK_LEDGER -> ShellPage.TASK_LEDGER
+                                    com.zzh.goodhub.ui.chat.ChatUtilityPage.MEMORY_BOARD -> ShellPage.MEMORY_BOARD
+                                }
+                            )
+                        },
+                        onFlash = onFlash,
+                    )
                 }
             }
         }

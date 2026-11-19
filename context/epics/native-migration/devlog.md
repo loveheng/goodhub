@@ -151,3 +151,8 @@ last-merge: 2026-11-18
 - [2026-11-19] [验证]: gradlew :app:compileDebugKotlin BUILD SUCCESSFUL + arch-guard-kotlin OK
 - [2026-11-19] [变更]: 装配壳批次②页面导航接线+弹出触觉：ui/shell/GoodhubShell.kt（状态栈页面栈对位 Navigator.push/ModalNavigationDrawer 抽屉四入口+更新/ChatPage 占位归 P5）+ NativeShellActivity（ComposeView 直挂宿主，无 activity-compose 新依赖；manifest registered exported=false 不接管启动位）+ Haptics.kt 弹出触觉（warnDouble 双击警示/confirmHeavy 重度确认，降级 View.hapticFeedback）
 - [2026-11-19] [验证]: gradlew :app:compileDebugKotlin BUILD SUCCESSFUL（两批共 5 新文件+2 接线）
+- [2026-11-19] [变更]: 聊天批①②④切片收官：:core goodhub.core.track.ChatTrackModel.kt（TrackEntry 15 子类全族+TrackEntryCodec 字节级对齐 Dart codec：进行态收敛 cancelled/未决卡降级 Rose 通告/PlanAggregateRecord 复用）+ ui/chat 四件——ChatStatusController.kt（双监听切分状态带/轨道列表+保序铁律刷盘+Run 发号器 ChatRunId 气泡边界派生+事实类单槽账本三分路由+ScrollAnchor 注入位）/ErrorCopy.kt（异常→白话文案四族+传输层形态识别兜底）/TaskResultCard.kt+TaskPlanCard.kt（PlanProposalCardUi/DecisionUi 本地镜像待 :core 归一，双击警示触觉接线）/GatewayConsentDialog.kt（GatewayConsentController 45s 超时先示明后关+fail-closed 语义）+ ConversationDrawer.kt（会话列表/搜索/重命名/长按删除 combinedClickable+四入口横排带）
+- [2026-11-19] [验证]: gradlew :app:compileDebugKotlin BUILD SUCCESSFUL（聊天批①②④切片：7 新文件零漂移）
+- [2026-11-19] [施工坑]: 聊天批施工坑：material3 无 FilledButton（用 Button）/Modifier 双 clickable 不合法（combinedClickable 需 ExperimentalFoundationApi opt-in）/RowScope.weight 须扩展函数接收者/TextUnit 无乘法算子
+- [2026-11-19] [变更]: 聊天批⑤⑦切片：ConversationDrawer.kt 对位（会话列表/搜索/重命名/长按删除/四入口横排带，ConversationMetaUi 注入位）+ ChatPage.kt 对位（ChatPageUiSource 注入位/状态带+双轨流双监听切分/回到最新浮钮未读徽标/空态示例点击填入/TrackEntryView 全族渲染分发/ChatComposerBar 薄壳——编排桥留批⑥）+ GoodhubShell 主页换装 ChatPage（抽屉四入口 push 接线）
+- [2026-11-19] [验证]: gradlew :app:compileDebugKotlin BUILD SUCCESSFUL + arch-guard-kotlin OK

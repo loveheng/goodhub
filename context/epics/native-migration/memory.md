@@ -31,5 +31,5 @@ last-merge: 2026-11-18
 - 断言面：向量 35 case（stream 10/hybrid 16/tool_accum 9）+ 源 golden 回归全绿；analyze 0 issue
 
 ## 断点
-- [断点] 下一步：装配壳批次两件已收官（工具体对位 + 导航接线/触觉，编译绿零新增告警）；下一步：真机装配壳冒烟（NativeShellActivity 导航四入口 + 信任卡/工具体实拉）后进 P5 收口；挂账不变：#4 confirm-gate 像素基线深状态、真机对拍验收、观察项（transcript 红色坏块/fingerprint drifted 瞬时误判）
+- [断点] 下一步：聊天批①②⑤⑦切片收官（状态/文案/卡片件+会话抽屉+ChatPage 壳换装，编译绿 arch-guard OK）；余项：③TrackEntryRender/DualTrackStream 完整组合 ④面板件（model_picker/model_import/stuck_watcher/chat_composer 完整平移）⑥编排桥（ChatPageUiSource 接 AgentLoop/McpRuntime）→ 批回归 → P5 收口；挂账不变：#4 confirm-gate 像素基线深状态、真机对拍验收、观察项两项
 - [G2 签字] 2026-11-19 用户签字通过（机械判据四项全绿：测试/向量集 + UNCERTAIN 清零 + 像素基线同态对比四屏 ≤0.42%、drawer/settings 超标项掩码定性为内容态差异 + release(4018) 冒烟 FATAL=0）。**Dart 绝对只读单向阀自此生效**：lib/ 冻结为只读参考面，混态不对外发布；后续走 P4（只发布规范级）/P5 收口

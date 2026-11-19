@@ -85,6 +85,19 @@ epic: native-migration
 - [x] [2026-11-19] (施工) 装配壳｜1 卡族内工具体平移：ServerToolsList（lib/ui/components/server_tools_list.dart 对位）+ TrustPluginDialog（lib/ui/trust_plugin_dialog.dart 对位）(src: ai)
 - [x] [2026-11-19] (施工) 装配壳｜2 页面导航接线：Compose 侧页面栈（ChatPage 主导 + Navigator.push 对位 + 抽屉四入口）+ 弹出触觉（双击警示/重度确认震动，ui-design §4.1→§7 挂账归装配壳）(src: ai)
 
+## 聊天批（P5 前置，2026-11-19 用户裁决：先迁聊天批再 P5）
+
+> 摸底：chat_page.dart 2069 行 + 组件族 ~3600 行；卡族三件（Confirmation/Breaker/FenceBlock）+ 原语族/richtext 已有对位；编排面 :core AgentLoop + mcpbridge McpRuntimeAssembler/RouteProbes 已就位，但 chat_run_orchestrator/chat_session_service/conversation_archive 无 Kotlin 桥（缺口归批次③）。
+
+- [x] [2026-11-19] (施工) 聊天批｜1 状态/文案件：chat_status_controller（424 行）+ error_copy（103 行）对位 (src: ai)
+- [x] [2026-11-19] (施工) 聊天批｜2 卡片件：task_plan_card（354）/task_result_card（180）/gateway_consent_dialog（126）/call_card/cross_source_consent_card/elicitation_card 对位 (src: ai)
+- [ ] [2026-11-19] (施工) 聊天批｜3 流式轨道件：TrackEntryRender/DualTrackStream 完整组合（TrackEntryView 薄渲染已落 ChatPage.kt；自管细粒度重绘/展开交互归此批收口）(src: ai)
+- [ ] [2026-11-19] (施工) 聊天批｜4 面板件：model_picker_sheet/session_context_sheet/on_device_model_import/stuck_watcher/chat_composer 完整平移（ChatComposerBar 薄壳已接发送/中止/胶囊契约）(src: ai)
+- [x] [2026-11-19] (施工) 聊天批｜5 会话面：ConversationDrawer 对位（349 行，会话列表源注入位）+ conversation_archive/chat_session_service Kotlin 桥 (src: ai)
+- [ ] [2026-11-19] (施工) 聊天批｜6 编排桥：chat_run_orchestrator/chat_gate_delegates Kotlin 对位（AgentLoop/McpRuntime 装配接线；ChatPageUiSource 注入位已立）(src: ai)
+- [x] [2026-11-19] (施工) 聊天批｜7 ChatPage 对位（2069 行：聊天流+输入区+状态切片+确认卡触发链）+ GoodhubShell 主页换装 (src: ai)
+- [ ] [2026-11-19] (验证) 聊天批｜8 批次回归：compileDebugKotlin + arch-guard + 真机聊天一轮（端侧+云路）(src: ai)
+
 ## G2 清零转办（2026-11-19，UNCERTAIN → (风险)）
 - (风险) ref-store TTL 内 spilled 文件丢失按查无处理（lib/coordinator/ref_store.dart + :core RefStoreCore.kt 镜像）——高频复现再评估重建通道
 - (风险) geniex 管线 create 阶段不可取消，中止无效时进程仍可能被 SIGKILL（EngineService.startLoadMemMonitor）——以 availMem 日志证据链定装载存活阈值
