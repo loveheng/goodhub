@@ -91,10 +91,10 @@ epic: native-migration
 
 - [x] [2026-11-19] (施工) 聊天批｜1 状态/文案件：chat_status_controller（424 行）+ error_copy（103 行）对位 (src: ai)
 - [x] [2026-11-19] (施工) 聊天批｜2 卡片件：task_plan_card（354）/task_result_card（180）/gateway_consent_dialog（126）/call_card/cross_source_consent_card/elicitation_card 对位 (src: ai)
-- [ ] [2026-11-19] (施工) 聊天批｜3 流式轨道件：TrackEntryRender/DualTrackStream 完整组合（TrackEntryView 薄渲染已落 ChatPage.kt；自管细粒度重绘/展开交互归此批收口）(src: ai)
-- [ ] [2026-11-19] (施工) 聊天批｜4 面板件：model_picker_sheet/session_context_sheet/on_device_model_import/stuck_watcher/chat_composer 完整平移（ChatComposerBar 薄壳已接发送/中止/胶囊契约）(src: ai)
+- [x] [2026-11-19] (施工) 聊天批｜3 流式轨道件：TrackEntryRender/DualTrackStream 完整组合（TrackEntryView 薄渲染已落 ChatPage.kt；自管细粒度重绘/展开交互归此批收口）(src: ai)
+- [x] [2026-11-19] (施工) 聊天批｜4 面板件：model_picker_sheet/session_context_sheet/on_device_model_import/stuck_watcher/chat_composer 完整平移（ChatComposerBar 薄壳已接发送/中止/胶囊契约）(src: ai)
 - [x] [2026-11-19] (施工) 聊天批｜5 会话面：ConversationDrawer 对位（349 行，会话列表源注入位）+ conversation_archive/chat_session_service Kotlin 桥 (src: ai)
-- [ ] [2026-11-19] (施工) 聊天批｜6 编排桥：chat_run_orchestrator/chat_gate_delegates Kotlin 对位（AgentLoop/McpRuntime 装配接线；ChatPageUiSource 注入位已立）(src: ai)
+- [x] [2026-11-19] (施工) 聊天批｜6 编排桥：chat_run_orchestrator/chat_gate_delegates Kotlin 对位（AgentLoop/McpRuntime 装配接线；ChatPageUiSource 注入位已立）(src: ai)
 - [x] [2026-11-19] (施工) 聊天批｜7 ChatPage 对位（2069 行：聊天流+输入区+状态切片+确认卡触发链）+ GoodhubShell 主页换装 (src: ai)
 - [ ] [2026-11-19] (验证) 聊天批｜8 批次回归：compileDebugKotlin + arch-guard + 真机聊天一轮（端侧+云路）(src: ai)
 

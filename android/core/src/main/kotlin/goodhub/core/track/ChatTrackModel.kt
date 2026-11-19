@@ -36,7 +36,7 @@ sealed class TrackEntry
 /** 正文气泡（流式 append 自管局部重绘）。 */
 class TrackText(initial: String) : TrackEntry() {
     private val sb = StringBuilder(initial)
-    var listeners: List<() -> Unit> = emptyList()
+    var listeners: MutableList<() -> Unit> = mutableListOf()
     val text: String get() = sb.toString()
     fun append(delta: String) {
         if (delta.isEmpty()) return
@@ -48,7 +48,7 @@ class TrackText(initial: String) : TrackEntry() {
 /** 思考轨（展示 only：reasoning_content；默认收起，持久化保留展开态）。 */
 class TrackThinking(initial: String) : TrackEntry() {
     private val sb = StringBuilder(initial)
-    var listeners: List<() -> Unit> = emptyList()
+    var listeners: MutableList<() -> Unit> = mutableListOf()
     var expanded: Boolean = false
     val text: String get() = sb.toString()
     fun append(delta: String) {
@@ -67,7 +67,7 @@ class TrackUser(val text: String) : TrackEntry()
 
 /** 操作轨执行卡（CallCard 快照源；终态后页面不再 mutate）。 */
 class TrackCall(val tool: String) : TrackEntry() {
-    var listeners: List<() -> Unit> = emptyList()
+    var listeners: MutableList<() -> Unit> = mutableListOf()
     var phase: CallCardPhase = CallCardPhase.running
     var progressNote: String? = null
     var preview: String = ""

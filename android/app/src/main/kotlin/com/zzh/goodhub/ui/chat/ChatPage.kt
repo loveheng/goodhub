@@ -203,7 +203,7 @@ fun ChatPage(
                                 item { EmptyChatHint(onExample = { input = it }) }
                             }
                             items(status.tracks.size, key = { i -> status.tracks[i].hashCode() }) { i ->
-                                TrackEntryView(status.tracks[i])
+                                TrackEntryRender(status.tracks[i])
                             }
                         }
                         // 回到最新浮钮（P1-10：离底未读计数徽标；B2 唯一悬浮钮）。

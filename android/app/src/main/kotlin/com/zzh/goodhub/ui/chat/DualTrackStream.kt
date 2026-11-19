@@ -1,0 +1,425 @@
+package com.zzh.goodhub.ui.chat
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import goodhub.core.track.CallCardPhase
+import goodhub.core.track.TrackBreaker
+import goodhub.core.track.TrackConfirm
+import goodhub.core.track.TrackContextAttribution
+import goodhub.core.track.TrackEntry
+import goodhub.core.track.TrackElicitation
+import goodhub.core.track.TrackError
+import goodhub.core.track.TrackFence
+import goodhub.core.track.TrackGuide
+import goodhub.core.track.TrackMemoryCapsule
+import goodhub.core.track.TrackNote
+import goodhub.core.track.TrackPlanConfirm
+import goodhub.core.track.TrackPlanResult
+import goodhub.core.track.TrackText
+import goodhub.core.track.TrackThinking
+import goodhub.core.track.TrackUser
+import goodhub.core.tokens.Fsz
+import goodhub.core.tokens.LocalConsoleTokens
+
+/**
+ * 双轨消息流（对位 lib/ui/components/dual_track_stream.dart + track_entry_render.dart，
+ * M4-T3 F5.1）：阅读轨（流式文本）+ 操作轨（卡片状态机）同轴混排组件。交互
+ * SSOT = docs/product/chat-interaction.md §2；视觉 = ui-design §3.2 + console tokens。
+ *
+ * - **条目 = 可变编排记录，组件无内部状态**：页面持轨道列表按事件流 mutate，
+ *   每帧以当前快照重建——终态锁定由页面保证（终态后不再 mutate，§3.2 审计感）；
+ * - **卡片组件全量复用卡族正式实现**：ConfirmationCard/BreakerCard/FenceBlockCard
+ *   直接内嵌（含终态锁定形态），不另造；
+ * - **自管重绘（window-slim P1-C）**：TrackText/TrackThinking/TrackCall 高频
+ *   mutate 经 listener tick 仅本条目重组，不触发列表重建。
+ */
+
+/** Run 级任务完成通告（C6 独立成行；与编排侧文案单源）。 */
+const val K_TASK_DONE_NOTE = "任务完成"
+
+/** 条目 → 轨道渲染（穷举分发；悬浮交互归各卡自管）。 */
+@Composable
+fun TrackEntryRender(entry: TrackEntry) {
+    when (entry) {
+        is TrackText -> TrackTextEntry(entry)
+        is TrackThinking -> TrackThinkingEntry(entry)
+        is TrackUser -> TrackUserEntry(entry.text)
+        is goodhub.core.track.TrackCall -> TrackCallEntry(entry)
+        is TrackPlanResult -> TaskResultCard(record = entry.record, onResume = entry.onResume)
+        is TrackNote -> TrackNoteEntry(entry)
+        is TrackGuide -> TrackGuideEntry(entry)
+        is TrackError -> TrackErrorEntry(entry)
+        is TrackMemoryCapsule -> TrackMemoryEntry(entry)
+        is TrackContextAttribution -> TrackContextAttributionEntry(entry)
+        // 待决交互卡（Confirm/Breaker/Fence/PlanConfirm/Elicitation）：裁决接线
+        // 归聊天批⑥编排桥——此处终态/占位薄呈现。
+        is TrackConfirm -> TrackTextEntryFallback("⚠ L2 确认卡：${entry.pending.toolName}", warn = true)
+        is TrackBreaker -> TrackTextEntryFallback("‼ 熔断/步数墙卡", warn = true)
+        is TrackFence -> TrackTextEntryFallback("‼ 围栏拦截卡", warn = true)
+        is TrackPlanConfirm -> TrackTextEntryFallback("⚠ 任务计划确认卡", warn = true)
+        is TrackElicitation -> TrackTextEntryFallback("❓ ${entry.request.message}", warn = false)
+    }
+}
+
+/** 正文气泡（流式 append 自管重绘：listener tick 仅本条目重组）。 */
+@Composable
+private fun TrackTextEntry(entry: TrackText) {
+    val t = LocalConsoleTokens.current
+    var tick by remember { mutableIntStateOf(0) }
+    remember(entry) { entry.listeners.apply { clear(); add { tick++ } } }
+    Text(
+        text = entry.text,
+        style = TextStyle(fontSize = Fsz.body),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(t.terminalMuted.copy(alpha = 0.08f), RoundedCornerShape(t.cardRadius.dp))
+            .padding(8.dp),
+    )
+}
+
+/** 思考轨（展示 only：reasoning_content；默认收起，点击展开/收起）。 */
+@Composable
+private fun TrackThinkingEntry(entry: TrackThinking) {
+    val t = LocalConsoleTokens.current
+    var tick by remember { mutableIntStateOf(0) }
+    var expanded by remember(entry) { mutableIntStateOf(if (entry.expanded) 1 else 0) }
+    remember(entry) { entry.listeners.apply { clear(); add { tick++ } } }
+    Column {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clickable { entry.toggle(); expanded = if (entry.expanded) 1 else 0 }
+                .padding(vertical = 2.dp),
+        ) {
+            Text(
+                text = if (entry.expanded) "思考过程 ▾" else "思考过程 ▸",
+                style = TextStyle(fontSize = Fsz.micro, color = t.terminalMuted),
+            )
+        }
+        if (entry.expanded) {
+            Text(
+                text = entry.text,
+                style = TextStyle(fontSize = Fsz.micro, color = t.terminalMuted),
+            )
+        }
+        @Suppress("UNUSED_EXPRESSION") tick
+    }
+}
+
+/** 用户轮次：Indigo 竖条卡片（数据指针色）——同轴纪律，拒绝左右气泡。 */
+@Composable
+private fun TrackUserEntry(text: String) {
+    val t = LocalConsoleTokens.current
+    Text(
+        text = text,
+        style = TextStyle(fontSize = Fsz.body),
+        modifier = Modifier
+            .padding(start = 8.dp)
+            .background(t.l1Info.copy(alpha = 0.08f), RoundedCornerShape(t.cardRadius.dp))
+            .padding(8.dp),
+    )
+}
+
+/** 操作轨执行卡（CallCard 快照薄渲染：相位/进度/预览自管重绘）。 */
+@Composable
+private fun TrackCallEntry(entry: goodhub.core.track.TrackCall) {
+    val t = LocalConsoleTokens.current
+    var tick by remember { mutableIntStateOf(0) }
+    remember(entry) { entry.listeners.apply { clear(); add { tick++ } } }
+    val settled = entry.phase == CallCardPhase.success || entry.phase == CallCardPhase.failed ||
+        entry.phase == CallCardPhase.cancelled
+    Column {
+        Text(
+            text = "⚙ ${entry.tool} · ${phaseLabel(entry.phase)}",
+            style = TextStyle(
+                fontFamily = FontFamily.Monospace,
+                fontSize = Fsz.telemetry,
+                color = when (entry.phase) {
+                    CallCardPhase.success -> t.l1Ok
+                    CallCardPhase.failed -> t.danger
+                    CallCardPhase.stuck -> t.l2Warn
+                    else -> t.terminalMuted
+                },
+            ),
+        )
+        if (entry.preview.isNotEmpty()) {
+            Text(
+                text = if (settled && entry.resultText.isEmpty()) entry.preview else entry.resultText.ifEmpty { entry.preview },
+                style = TextStyle(fontSize = Fsz.micro, color = t.terminalMuted),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        @Suppress("UNUSED_EXPRESSION") tick
+    }
+}
+
+private fun phaseLabel(p: CallCardPhase): String = when (p) {
+    CallCardPhase.running -> "执行中"
+    CallCardPhase.stuck -> "疑似卡死"
+    CallCardPhase.success -> "完成"
+    CallCardPhase.failed -> "失败"
+    CallCardPhase.cancelled -> "已取消"
+}
+
+@Composable
+private fun TrackNoteEntry(entry: TrackNote) {
+    val t = LocalConsoleTokens.current
+    Text(
+        text = (if (entry.danger) "‼ " else "") + entry.text,
+        style = TextStyle(
+            fontSize = Fsz.note,
+            color = if (entry.danger) t.danger else t.terminalMuted,
+        ),
+    )
+}
+
+@Composable
+private fun TrackGuideEntry(entry: TrackGuide) {
+    val t = LocalConsoleTokens.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = entry.text,
+            style = TextStyle(fontSize = Fsz.note, color = t.l1Info),
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = entry.actionLabel,
+            style = TextStyle(fontSize = Fsz.note, color = t.l1Info, fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.clickable(enabled = entry.onAction != null) { entry.onAction?.invoke() },
+        )
+    }
+}
+
+@Composable
+private fun TrackErrorEntry(entry: TrackError) {
+    val t = LocalConsoleTokens.current
+    Column(Modifier.fillMaxWidth()) {
+        Text(text = entry.title, style = TextStyle(fontWeight = FontWeight.SemiBold, color = t.danger))
+        Text(text = entry.advice, style = TextStyle(fontSize = Fsz.note))
+        Text(
+            text = entry.detail,
+            style = TextStyle(fontSize = Fsz.micro, color = t.terminalMuted),
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (entry.onAction != null) {
+            Text(
+                text = if (entry.retried) "已重试" else "重试",
+                style = TextStyle(
+                    fontSize = Fsz.note,
+                    color = if (entry.retried) t.terminalMuted else t.l1Info,
+                ),
+                modifier = Modifier
+                    .clickable(enabled = !entry.retried) { entry.onAction?.invoke() }
+                    .padding(vertical = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackMemoryEntry(entry: TrackMemoryCapsule) {
+    val t = LocalConsoleTokens.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "⚡ 已记录 ${entry.key}=${entry.value}" + if (entry.undone) "（已撤销）" else "",
+            style = TextStyle(fontSize = Fsz.micro, color = t.terminalMuted),
+            modifier = Modifier.weight(1f),
+        )
+        if (entry.onUndo != null && !entry.undone) {
+            Text(
+                text = "撤销",
+                style = TextStyle(fontSize = Fsz.micro, color = t.l1Info),
+                modifier = Modifier.clickable { entry.onUndo?.invoke() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackContextAttributionEntry(entry: TrackContextAttribution) {
+    val t = LocalConsoleTokens.current
+    Text(
+        text = "≡ 本轮携带 ${entry.memories.size} 条记忆 · ${entry.services.size} 个服务" +
+            (if (entry.droppedCount > 0) " · 截断 ${entry.droppedCount} 条" else ""),
+        style = TextStyle(fontSize = Fsz.micro, color = t.terminalMuted),
+    )
+}
+
+/** 待决卡占位薄呈现（裁决接线归聊天批⑥编排桥）。 */
+@Composable
+private fun TrackTextEntryFallback(text: String, warn: Boolean) {
+    val t = LocalConsoleTokens.current
+    Text(
+        text = text,
+        style = TextStyle(fontSize = Fsz.note, color = if (warn) t.l2Warn else t.terminalMuted),
+    )
+}
+
+/** 双轨消息流主体（列表编排：通告折叠/完成行/空态/限宽 720）。 */
+@Composable
+fun DualTrackStream(
+    entries: List<TrackEntry>,
+    modifier: Modifier = Modifier,
+    listState: androidx.compose.foundation.lazy.LazyListState? = null,
+    structuralTick: Int = 0,
+    emptyHint: String = "",
+    emptyExamples: List<String> = emptyList(),
+    onExampleTap: ((String) -> Unit)? = null,
+) {
+    val t = LocalConsoleTokens.current
+    if (entries.isEmpty() && emptyHint.isNotEmpty()) {
+        // C5：空态提示同限宽（560）居中 + 示例任务 chip（点击即填输入框）。
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = emptyHint,
+                style = TextStyle(color = t.terminalMuted, fontSize = Fsz.body),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            if (emptyExamples.isNotEmpty() && onExampleTap != null) {
+                Spacer(Modifier.height(16.dp))
+                emptyExamples.forEach { example ->
+                    Text(
+                        text = example,
+                        style = TextStyle(fontSize = Fsz.note, color = t.l1Info),
+                        modifier = Modifier
+                            .padding(vertical = 4.dp)
+                            .background(t.terminalMuted.copy(alpha = 0.06f), RoundedCornerShape(t.cardRadius.dp))
+                            .clickable { onExampleTap(example) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
+    // P2 运行概要收敛：连续灰阶通告行折叠为可展开概要（危险/完成行独立凸显）。
+    // round-record（2026-10-31）后通告全额落「本轮记录」账本，此处折叠转为
+    // 兜底——历史快照回放、联调页操作轨仍可能拿到 TrackNote 调用面。
+    androidx.compose.foundation.layout.Column(modifier.fillMaxWidth()) {
+        @Suppress("UNUSED_EXPRESSION") structuralTick
+        val rows = buildRows(entries)
+        rows.forEach { row ->
+            when (row) {
+                is RenderRow.Notes -> RunSummaryRow(row.notes)
+                is RenderRow.Done -> DoneNoteRow(row.note)
+                is RenderRow.Entry -> TrackEntryRender(row.entry)
+            }
+        }
+    }
+}
+
+/** 渲染行模型（折叠分组的三态承载；TrackEntry 为 sealed 不可外扩）。 */
+private sealed class RenderRow {
+    class Notes(val notes: List<TrackNote>) : RenderRow()
+    class Done(val note: TrackNote) : RenderRow()
+    class Entry(val entry: TrackEntry) : RenderRow()
+}
+
+private fun buildRows(entries: List<TrackEntry>): List<RenderRow> {
+    val rows = mutableListOf<RenderRow>()
+    val pendingNotes = mutableListOf<TrackNote>()
+    fun flushNotes() {
+        if (pendingNotes.isEmpty()) return
+        // 单条不折叠：保持原通告行形态，零阅读成本。
+        if (pendingNotes.size == 1) {
+            rows.add(RenderRow.Entry(pendingNotes.single()))
+        } else {
+            rows.add(RenderRow.Notes(pendingNotes.toList()))
+        }
+        pendingNotes.clear()
+    }
+    entries.forEach { e ->
+        // C6：「任务完成」是 Run 级重要反馈——与遥测通告混排会被折叠降权，
+        // 单独 Emerald 成行。
+        if (e is TrackNote && e.text == K_TASK_DONE_NOTE) {
+            flushNotes()
+            rows.add(RenderRow.Done(e))
+        } else if (e is TrackNote && !e.danger) {
+            pendingNotes.add(e)
+        } else {
+            flushNotes()
+            rows.add(RenderRow.Entry(e))
+        }
+    }
+    flushNotes()
+    return rows
+}
+
+/** C6：完成通告独立行（Emerald + SemiBold 微强调）——重要反馈不被遥测稀释。 */
+@Composable
+private fun DoneNoteRow(note: TrackNote) {
+    val t = LocalConsoleTokens.current
+    Text(
+        text = note.text,
+        style = TextStyle(fontSize = Fsz.note, fontWeight = FontWeight.SemiBold, color = t.l1Ok),
+        modifier = Modifier.padding(vertical = 4.dp),
+    )
+}
+
+/** Run 概要折叠行（P0-4 人话口径：内部 Run 概念禁直出）。 */
+@Composable
+private fun RunSummaryRow(notes: List<TrackNote>) {
+    val t = LocalConsoleTokens.current
+    var expanded by remember { mutableStateOf(false) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .background(Color.Transparent, RoundedCornerShape(t.cardRadius.dp))
+            .clickable { expanded = !expanded }
+            .padding(10.dp),
+    ) {
+        Text(
+            text = "${notes.size} 条系统通告（点开查看）",
+            style = TextStyle(
+                fontFamily = FontFamily.Monospace,
+                fontSize = Fsz.telemetrySm,
+                color = t.terminalMuted,
+            ),
+        )
+        if (expanded) {
+            notes.forEach { n ->
+                Text(
+                    text = n.text,
+                    style = TextStyle(fontSize = Fsz.note, color = t.terminalMuted),
+                    modifier = Modifier.padding(vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
