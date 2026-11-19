@@ -89,7 +89,7 @@ interface GatewayControlSource {
 
 /** 段 widget：注入 [onFlash]（页面级 toast 口径）与 [source]（控制面）。 */
 @Composable
-fun GatewaySection(onFlash: (String) -> Unit, source: GatewayControlSource) {
+fun GatewaySection(onFlash: (String) -> Unit, source: GatewayControlSource?) {
     val t = LocalConsoleTokens.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -105,12 +105,12 @@ fun GatewaySection(onFlash: (String) -> Unit, source: GatewayControlSource) {
     // 段自持初始化（不再由页面编排）：只读当前起停态与持久化 Token。
     LaunchedEffect(Unit) {
         runCatching {
-            gwToken = source.readToken(context) ?: ""
+            gwToken = source?.readToken(context) ?: ""
             val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
             autoToken = prefs.getString(K_TOKEN_AUTH_MODE_KEY, null) != AUTH_MODE_OPEN
-            gwRunning = source.running
-            gwLanAddrs = if (gwRunning) source.lanAddresses() else emptyList()
-            batteryExempt = runCatching { source.batteryExempt() }.getOrNull()
+            gwRunning = source?.running ?: false
+            gwLanAddrs = if (gwRunning) source?.lanAddresses() ?: emptyList() else emptyList()
+            batteryExempt = runCatching { source?.batteryExempt() }.getOrNull()
         } // 状态读取失败按未运行（DEGRADE 口径）
     }
 
@@ -132,23 +132,23 @@ fun GatewaySection(onFlash: (String) -> Unit, source: GatewayControlSource) {
                 if (value) {
                     // Token 决策（纯函数）：输入有值 → 用户值；空且自动开 → 生成新 Token；
                     // 空且自动关 → 免鉴权（用户显式选择，B14 强制绑 127.0.0.1）。
-                    val token = source.resolveToken(gwToken, autoToken)
+                    val token = source?.resolveToken(gwToken, autoToken) ?: ""
                     if (token != gwToken.trim()) {
                         gwToken = token
                         tokenVisible = true // 自动生成的 Token 立即可见——用户要复制到 PC 端
                     }
-                    source.writeToken(context, token)
+                    source?.writeToken(context, token)
                     context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                         .edit().putString(K_TOKEN_AUTH_MODE_KEY, if (autoToken) AUTH_MODE_AUTO else AUTH_MODE_OPEN).apply()
-                    source.start(GATEWAY_DEFAULT_PORT, token.ifEmpty { null })
+                    source?.start(GATEWAY_DEFAULT_PORT, token.ifEmpty { null })
                 } else {
-                    source.stop()
+                    source?.stop()
                 }
             }.onFailure { e ->
                 onFlash("⚠ 网关${if (value) "起服" else "停服"}失败：${e.message}")
             }
-            gwRunning = source.running
-            gwLanAddrs = if (gwRunning) runCatching { source.lanAddresses() }.getOrDefault(emptyList()) else emptyList()
+            gwRunning = source?.running ?: false
+            gwLanAddrs = if (gwRunning) runCatching { source?.lanAddresses() ?: emptyList() }.getOrDefault(emptyList()) else emptyList()
             gwBusy = false
         }
     }
@@ -232,11 +232,11 @@ fun GatewaySection(onFlash: (String) -> Unit, source: GatewayControlSource) {
                 )
                 TextButton(onClick = {
                     // 重新生成配对 Token（落盘 + 回填 + 立即可见；需重启网关生效）。
-                    val token = source.resolveToken("", autoGenerate = true)
+                    val token = source?.resolveToken("", autoGenerate = true) ?: ""
                     gwToken = token
                     tokenVisible = true
                     scope.launch {
-                        runCatching { source.writeToken(context, token) }
+                        runCatching { source?.writeToken(context, token) }
                         context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                             .edit().putString(K_TOKEN_AUTH_MODE_KEY, AUTH_MODE_AUTO).apply()
                     }
@@ -257,7 +257,7 @@ fun GatewaySection(onFlash: (String) -> Unit, source: GatewayControlSource) {
                     TextButton(onClick = {
                         // 跳系统申请电池优化白名单（息屏保活的关键一步）。
                         scope.launch {
-                            val ok = runCatching { source.requestBatteryExemption(context) }.getOrDefault(false)
+                            val ok = runCatching { source?.requestBatteryExemption(context) ?: false }.getOrDefault(false)
                             if (ok) {
                                 batteryExempt = true
                                 onFlash("✓ 已加入电池优化白名单（息屏不再被限网）")

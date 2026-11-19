@@ -84,7 +84,7 @@ interface ByokUiSource {
 }
 
 @Composable
-fun ByokSection(source: ByokUiSource, onFlash: (String) -> Unit) {
+fun ByokSection(source: ByokUiSource?, onFlash: (String) -> Unit) {
     val t = LocalConsoleTokens.current
     val scope = rememberCoroutineScope()
     var profiles by remember { mutableStateOf<List<ByokProfileUi>>(emptyList()) }
@@ -105,18 +105,19 @@ fun ByokSection(source: ByokUiSource, onFlash: (String) -> Unit) {
 
     fun reload() {
         scope.launch {
+            val src = source ?: return@launch
             try {
-                val ps = source.load()
+                val ps = src.load()
                 val withKey = mutableSetOf<String>()
                 val policies = mutableMapOf<String, String>()
                 for (p in ps) {
-                    if (source.apiKey(p.id) != null) withKey.add(p.id)
-                    policies[p.id] = source.policyForModel(p.id)
+                    if (src.apiKey(p.id) != null) withKey.add(p.id)
+                    policies[p.id] = src.policyForModel(p.id)
                 }
                 profiles = ps
                 hasKey = withKey
                 policyIds = policies
-                preferredId = source.preferredProfileId() ?: ps.firstOrNull()?.id
+                preferredId = src.preferredProfileId() ?: ps.firstOrNull()?.id
                 creating = false
                 editingId = null
                 error = null
@@ -205,8 +206,8 @@ fun ByokSection(source: ByokUiSource, onFlash: (String) -> Unit) {
                                 onSave = {
                                     val profile = collectForm(p.id) ?: return@ByokEditor
                                     scope.launch {
-                                        source.setProfiles(profiles.map { if (it.id == p.id) profile else it })
-                                        if (fKey.trim().isNotEmpty()) source.setApiKey(p.id, fKey.trim())
+                                        source?.setProfiles(profiles.map { if (it.id == p.id) profile else it })
+                                        if (fKey.trim().isNotEmpty()) source?.setApiKey(p.id, fKey.trim())
                                         reload()
                                         onFlash("✓ 已更新 ${profile.name}")
                                     }
@@ -250,8 +251,8 @@ fun ByokSection(source: ByokUiSource, onFlash: (String) -> Unit) {
                                     IconButton(onClick = {
                                         // 置顶 + 写生效位：装配以 preferred 为准（未选才回退首位）。
                                         scope.launch {
-                                            source.setProfiles(listOf(p) + profiles.filter { it.id != p.id })
-                                            source.setPreferredProfileId(p.id)
+                                            source?.setProfiles(listOf(p) + profiles.filter { it.id != p.id })
+                                            source?.setPreferredProfileId(p.id)
                                             reload()
                                             onFlash("✓ 已切换生效引擎：${p.name}")
                                         }
@@ -310,8 +311,8 @@ fun ByokSection(source: ByokUiSource, onFlash: (String) -> Unit) {
                             val id = "byok_${System.currentTimeMillis()}"
                             val profile = collectForm(id) ?: return@ByokEditor
                             scope.launch {
-                                source.setProfiles(profiles + profile)
-                                source.setApiKey(id, key)
+                                source?.setProfiles(profiles + profile)
+                                source?.setApiKey(id, key)
                                 reload()
                                 onFlash("✓ 已添加 ${profile.name}")
                             }
@@ -343,7 +344,7 @@ fun ByokSection(source: ByokUiSource, onFlash: (String) -> Unit) {
                 TextButton(onClick = {
                     deleteTarget = null
                     scope.launch {
-                        runCatching { source.setProfiles(profiles.filter { it.id != p.id }) }
+                        runCatching { source?.setProfiles(profiles.filter { it.id != p.id }) }
                             .onSuccess {
                                 reload()
                                 onFlash("✓ 已删除 ${p.name}")

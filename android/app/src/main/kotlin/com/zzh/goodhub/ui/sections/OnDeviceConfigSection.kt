@@ -85,7 +85,7 @@ private fun sizeLabelUi(bytes: Long): String =
     else "${bytes shr 20}MB"
 
 @Composable
-fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSource) {
+fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSource?) {
     val t = LocalConsoleTokens.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -100,12 +100,13 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
     var showMirrorEditor by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        geniex = runCatching { source.geniexStatus() }.getOrNull()
-        litertlm = runCatching { source.litertlmStatus() }.getOrNull()
-        gateOverride = runCatching { source.readGateOverride() }.getOrNull()
-        batteryExempt = runCatching { source.batteryExempt() }.getOrNull()
-        residency = runCatching { source.residencyStrategy() }.getOrDefault(ResidencyStrategyUi.smart)
-        nightlyBatch = runCatching { source.nightlyBatchEnabled() }.getOrNull()
+        val src = source ?: return@LaunchedEffect
+        geniex = runCatching { src.geniexStatus() }.getOrNull()
+        litertlm = runCatching { src.litertlmStatus() }.getOrNull()
+        gateOverride = runCatching { src.readGateOverride() }.getOrNull()
+        batteryExempt = runCatching { src.batteryExempt() }.getOrNull()
+        residency = runCatching { src.residencyStrategy() }.getOrDefault(ResidencyStrategyUi.smart)
+        nightlyBatch = runCatching { src.nightlyBatchEnabled() }.getOrNull()
     }
 
     Card(Modifier.fillMaxWidth()) {
@@ -133,7 +134,7 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                         checked = gateOverride!!.preferOnDevice,
                         onCheckedChange = { v ->
                             scope.launch {
-                                source.writePreferOnDevice(v)
+                                source?.writePreferOnDevice(v)
                                 gateOverride = gateOverride?.copy(preferOnDevice = v)
                                 onFlash(if (v) "已设为优先使用端侧" else "已恢复云端优先")
                             }
@@ -155,7 +156,7 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                             onClick = {
                                 if (s != residency) {
                                     scope.launch {
-                                        source.setResidencyStrategy(s)
+                                        source?.setResidencyStrategy(s)
                                         residency = s
                                         onFlash("驻留策略已更新：${s.label}")
                                     }
@@ -204,19 +205,19 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                         if (st.installed) {
                             TextButton(onClick = {
                                 scope.launch {
-                                    val ok = runCatching { source.uninstallGeniex() }.getOrDefault(false)
+                                    val ok = runCatching { source?.uninstallGeniex() ?: false }.getOrDefault(false)
                                     onFlash(
                                         if (ok) "GenieX 增配已卸载（端侧 LLM 将收口云端，可随时重装）"
                                         else "GenieX 增配本就未安装"
                                     )
-                                    geniex = runCatching { source.geniexStatus() }.getOrNull()
+                                    geniex = runCatching { source?.geniexStatus() }.getOrNull()
                                 }
                             }) { Text("卸载") }
                         } else if (st.supported && !st.installing && pct == null) {
                             TextButton(onClick = {
                                 scope.launch {
-                                    val mirrors = runCatching { source.loadMirrors() }.getOrDefault(emptyList())
-                                    val accepted = runCatching { source.installGeniex(mirrors) }.getOrDefault(false)
+                                    val mirrors = runCatching { source?.loadMirrors() ?: emptyList() }.getOrDefault(emptyList())
+                                    val accepted = runCatching { source?.installGeniex(mirrors) ?: false }.getOrDefault(false)
                                     if (accepted) geniexPct = 0
                                     onFlash(if (accepted) "GenieX 增配安装已受理" else "GenieX 增配安装未受理（可能已在进行）")
                                 }
@@ -258,8 +259,8 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                         if (st.supported && st.registered && !st.installed && pct == null) {
                             TextButton(onClick = {
                                 scope.launch {
-                                    val mirrors = runCatching { source.loadMirrors() }.getOrDefault(emptyList())
-                                    val accepted = runCatching { source.installLitertlmNpu(mirrors) }.getOrDefault(false)
+                                    val mirrors = runCatching { source?.loadMirrors() ?: emptyList() }.getOrDefault(emptyList())
+                                    val accepted = runCatching { source?.installLitertlmNpu(mirrors) ?: false }.getOrDefault(false)
                                     if (accepted) litertlmPct = 0
                                 }
                             }) { Text("安装") }
@@ -290,9 +291,9 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                     )
                     TextButton(onClick = {
                         scope.launch {
-                            val ok = runCatching { source.requestBatteryExemption(context) }.getOrDefault(false)
+                            val ok = runCatching { source?.requestBatteryExemption(context) ?: false }.getOrDefault(false)
                             onFlash(if (ok) "已加入电池优化白名单" else "申请弹窗已发起——请在系统弹窗确认「允许」")
-                            batteryExempt = runCatching { source.batteryExempt() }.getOrNull()
+                            batteryExempt = runCatching { source?.batteryExempt() }.getOrNull()
                         }
                     }) { Text("去设置") }
                 }
@@ -314,7 +315,7 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                     checked = nightlyBatch ?: false,
                     onCheckedChange = { v ->
                         scope.launch {
-                            source.setNightlyBatch(v)
+                            source?.setNightlyBatch(v)
                             nightlyBatch = v
                         }
                     },
@@ -327,7 +328,7 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
     if (showMirrorEditor) {
         var mirrorText by remember { mutableStateOf("") }
         LaunchedEffect(Unit) {
-            mirrorText = runCatching { source.loadMirrors() }.getOrDefault(emptyList()).joinToString("\n")
+            mirrorText = runCatching { source?.loadMirrors() ?: emptyList() }.getOrDefault(emptyList()).joinToString("\n")
         }
         AlertDialog(
             onDismissRequest = { showMirrorEditor = false },
@@ -345,7 +346,7 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                         .map { it.trim() }
                         .filter { it.startsWith("http") }
                     scope.launch {
-                        source.saveMirrors(mirrors)
+                        source?.saveMirrors(mirrors)
                         onFlash(
                             if (mirrors.isEmpty()) "镜像已清空——回退内置双源默认"
                             else "镜像已保存（${mirrors.size} 个，下次安装生效）"
