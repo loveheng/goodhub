@@ -119,3 +119,14 @@ updated: 2026-10-24
 | --- | --- |
 | 对比度 | 正文字色对底色 ≥4.5:1（WCAG AA）；11sp 级等宽微字 ≥3:1 |
 | 双通道状态 | 禁仅以颜色传达状态：每个语义色必须伴随图标 / 形状 / 文字标签至少其一（色弱与强光下仅凭第二通道可判态） |
+
+## 7. Compose 落地面（P4 · native-migration）
+
+原生侧 Compose UI 的 token 单源与组件纪律（2026-11-19 P4 起生效）：
+
+- **Token 单源**：`:core:tokens` 模块 `ConsoleTokens`（dark/light/warm/fallback 四套 + `LocalConsoleTokens` staticCompositionLocalOf 注入）+ `Fsz` 字号表，逐值对拍 Flutter 侧 `lib/ui/tokens/console_tokens.dart`——改 token 须两轮同改，双栈共存期同键同值。
+- **主题装配**：`GoodhubTheme(appTheme)` 单点 = Material3 ColorScheme（surface 家族贴 §1 底色表）+ token 注入；组件面统一 `LocalConsoleTokens.current` 取值，禁组件内散落魔法值（§2/§4 纪律随迁）。
+- **组件包位**：原语 `ui.primitives`（StatusCapsule/PanelErrorRow/StatusStrip 等）、confirm-gate 卡 `ui.cards`（GateCardFrame 共框：4dp 竖条 + hairline 卡框 + 终态灰阶审计感，§3.2）、渲染器 `ui.richtext`（Rust 核心 `librich_text_uniffi.so` 单源绑定 + SafeCut 增量切点）。
+- **弹卡质感**：confirm-gate 卡弹出触觉（双击警示/重度确认震动，§4.1）由装配壳承载；终态锁定后按钮消失、灰阶弱化，审计感不变。
+- **验证门**：每批 `gradlew :app:compileDebugKotlin` 零新增告警；像素/交互对拍待 confirm-gate 基线解锁后补采（§5 基线口径沿用）。
+
