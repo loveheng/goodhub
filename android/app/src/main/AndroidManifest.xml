@@ -91,6 +91,11 @@
             android:isolatedProcess="false"
             android:foregroundServiceType="dataSync"
             android:process=":engine" />
+        <!-- 装配壳宿主（native-migration 装配壳批次，P5 前夜）：Compose 页面栈 +
+             抽屉四入口；ChatPage 原生对位归 P5，不接管启动位（混态不对外发布）。 -->
+        <activity
+            android:name=".NativeShellActivity"
+            android:exported="false" />
         <!-- TC12 L2 醒目呼叫：专用全屏确认 Activity（息屏也能亮屏置顶；singleInstance
              避免与 MainActivity 同栈堆叠）；由网关全屏通知（FULL_SCREEN_INTENT）拉起。 -->
         <activity

@@ -73,6 +73,18 @@ epic: native-migration
 
 - [x] [2026-11-18] (测试) P0｜4 流式向量基建：事件流重放格式定稿（op=replay：rules 节/engineScript/engine done 事件/executorResults/expect{snapshot,engineCalls,breakerReports}）+ 生成器（tool/golden/gen_stream_replay_vectors.dart，全常量幂等）/执行器骨架（test/golden/golden_stream_replay_test.dart，假引擎/执行器/delegate 与源测试同构）；镜像 agent_loop_golden 四切片逐字核对，发现并补钉 Reject breakerReports=0 / Watchdog breakerReports=1 计数断言；4/4 绿 (src: ai)
 
+- [ ] [2026-11-19] (环境) P4｜1 Compose 基建：app 模块启用 Compose（kotlin.plugin.compose 2.4.0 + BOM 2024.09.03）+ `:core:tokens` 模块（ConsoleTokens dark/light/warm/fallback 四套 + Fsz 字号表 Kotlin 随迁，LocalConsoleTokens 注入通道）；对拍源 = lib/ui/tokens/console_tokens.dart (src: ai)
+- [ ] [2026-11-19] (测试) P4｜2 confirm-gate 基线必采：5 类 delegate + 8+ 卡片像素/交互基线（最高风险区，设计稿 §5.1 盘点结论②）；依赖 app_debug_bridge 恢复（P0｜3 挂账）(src: ai)
+- [ ] [2026-11-19] (施工) P4｜3 原语组件族平移：status_capsule/panel_error_row/streaming_rich_text/stream_text_buffer/status_strip 等，零魔法值纪律随 token 落位 (src: ai)
+- [ ] [2026-11-19] (施工) P4｜4 设置段族平移：sections/ 15 个 section（keepAlive 分段语义随迁）(src: ai)
+- [ ] [2026-11-19] (施工) P4｜5 页面壳平移：settings/resource_center/memory_board/task_ledger/update + conversation_drawer (src: ai)
+- [ ] [2026-11-19] (施工) P4｜6 confirm-gate 卡族收官平移 + goodhub-ui 规范 SSOT 写回（ui-design.md Compose 落地面）+ 像素/交互对拍验收 (src: ai)
+
+## 装配壳批次（P5 前夜，2026-11-19 挂账）
+
+- [x] [2026-11-19] (施工) 装配壳｜1 卡族内工具体平移：ServerToolsList（lib/ui/components/server_tools_list.dart 对位）+ TrustPluginDialog（lib/ui/trust_plugin_dialog.dart 对位）(src: ai)
+- [x] [2026-11-19] (施工) 装配壳｜2 页面导航接线：Compose 侧页面栈（ChatPage 主导 + Navigator.push 对位 + 抽屉四入口）+ 弹出触觉（双击警示/重度确认震动，ui-design §4.1→§7 挂账归装配壳）(src: ai)
+
 ## G2 清零转办（2026-11-19，UNCERTAIN → (风险)）
 - (风险) ref-store TTL 内 spilled 文件丢失按查无处理（lib/coordinator/ref_store.dart + :core RefStoreCore.kt 镜像）——高频复现再评估重建通道
 - (风险) geniex 管线 create 阶段不可取消，中止无效时进程仍可能被 SIGKILL（EngineService.startLoadMemMonitor）——以 availMem 日志证据链定装载存活阈值

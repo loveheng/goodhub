@@ -39,6 +39,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zzh.goodhub.ui.cards.ServerToolsBody
+import com.zzh.goodhub.ui.cards.ServerToolsSummary
+import com.zzh.goodhub.ui.cards.ServerToolsUiSource
+import com.zzh.goodhub.ui.cards.TrustPluginDialog
+import com.zzh.goodhub.ui.cards.TrustPluginUiInfo
+import com.zzh.goodhub.ui.cards.serverToolsMetaText
 import com.zzh.goodhub.ui.primitives.PanelErrorRow
 import goodhub.core.tokens.Fsz
 import goodhub.core.tokens.LocalConsoleTokens
@@ -64,6 +70,8 @@ data class LocalPluginUiInfo(
     val serverTitle: String,
     val packageName: String,
     val sameSignature: Boolean,
+    /** 签名 SHA-256（信任卡展示用；发现面缺省给空串）。 */
+    val signatureSha256: String = "",
 )
 
 /** 本地插件段注入位（发现/信任/开关）。 */
@@ -73,6 +81,9 @@ interface LocalPluginsUiSource {
     suspend fun untrust(packageName: String)
     suspend fun isPluginEnabled(packageName: String): Boolean
     suspend fun setPluginEnabled(packageName: String, enabled: Boolean)
+
+    /** 信任并持久化入白名单（信任卡确认后调用；Expand-Contract 扩位，缺省空实现）。 */
+    suspend fun trust(packageName: String, signatureSha256: String, serverTitle: String) {}
 }
 
 @Composable
@@ -82,6 +93,7 @@ fun LocalPluginsSection(
     isDefaultPrivate: (String) -> Boolean,
     onPinToggle: suspend (String, String, Boolean) -> Unit,
     onFlash: (String) -> Unit,
+    tools: ServerToolsUiSource? = null,
 ) {
     val t = LocalConsoleTokens.current
     val scope = rememberCoroutineScope()
@@ -91,6 +103,7 @@ fun LocalPluginsSection(
     var expandedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var error by remember { mutableStateOf<String?>(null) }
     var untrustTarget by remember { mutableStateOf<LocalPluginUiInfo?>(null) }
+    var trustTarget by remember { mutableStateOf<LocalPluginUiInfo?>(null) }
 
     // 重扫热刷新：changesTick 变化即重扫（重试路径防重复订阅由单一定时口承载）。
     LaunchedEffect(changesTick) {
@@ -145,6 +158,8 @@ fun LocalPluginsSection(
                         trusted = p.sameSignature || trustedPackages.contains(p.packageName),
                         enabled = enabledMap[p.packageName] ?: true,
                         expanded = expandedIds.contains(p.transportId),
+                        tools = tools,
+                        changesTick = changesTick,
                         isDefaultPrivate = isDefaultPrivate,
                         onToggle = { enabled ->
                             scope.launch {
@@ -169,8 +184,8 @@ fun LocalPluginsSection(
                             }
                         },
                         onTrust = {
-                            // 信任卡归卡族批；信任确认后经 changesTick 重扫刷新。
-                            onFlash("✓ 已信任 ${p.serverTitle}")
+                            // 信任卡（卡族批落位）：确认后持久化入白名单 + 重扫刷新。
+                            trustTarget = p
                         },
                         onUntrust = { untrustTarget = p },
                         onPin = { id, label, isDefault ->
@@ -219,6 +234,29 @@ fun LocalPluginsSection(
             },
         )
     }
+
+    // 信任确认弹卡（thirdconnect §1.2.6）：确认后持久化入白名单；拒绝 = 本次不挂载。
+    trustTarget?.let { p ->
+        TrustPluginDialog(
+            info = TrustPluginUiInfo(
+                serverId = p.serverId,
+                serverTitle = p.serverTitle,
+                packageName = p.packageName,
+                signatureSha256 = p.signatureSha256,
+            ),
+            onConfirm = {
+                trustTarget = null
+                scope.launch {
+                    runCatching {
+                        source?.trust(p.packageName, p.signatureSha256, p.serverTitle)
+                    }.onSuccess {
+                        onFlash("✓ 已信任 ${p.serverTitle.ifEmpty { p.serverId }}")
+                    }.onFailure { e -> onFlash("⚠ 信任失败：${e.message}") }
+                }
+            },
+            onDeny = { trustTarget = null },
+        )
+    }
 }
 
 @Composable
@@ -227,6 +265,8 @@ private fun LocalPluginItem(
     trusted: Boolean,
     enabled: Boolean,
     expanded: Boolean,
+    tools: ServerToolsUiSource?,
+    changesTick: Int,
     isDefaultPrivate: (String) -> Boolean,
     onToggle: (Boolean) -> Unit,
     onToggleExpand: () -> Unit,
@@ -235,6 +275,7 @@ private fun LocalPluginItem(
     onPin: (String, String, Boolean) -> Unit,
 ) {
     val t = LocalConsoleTokens.current
+    var toolsSummary by remember { mutableStateOf<ServerToolsSummary?>(null) }
     Column(
         Modifier
             .padding(vertical = 4.dp)
@@ -327,9 +368,9 @@ private fun LocalPluginItem(
                             TextButton(onClick = onTrust) { Text("信任") }
                         }
                     }
-                    // 工具概要并入卡头信息行（渲染归卡族批：此处占位展开态）。
+                    // 工具概要并入卡头信息行（serverToolsMetaText 对位，装载态经 summary 上抛）。
                     Text(
-                        text = if (expanded) "工具列表（展开）" else "点击展开工具列表",
+                        text = serverToolsMetaText(toolsSummary, expanded = expanded),
                         style = TextStyle(fontSize = Fsz.note, color = t.terminalMuted),
                     )
                 }
@@ -347,6 +388,15 @@ private fun LocalPluginItem(
                 }
             }
         }
-        // 工具体渲染（ServerToolsList 对位件）归 confirm-gate 卡族批落位。
+        // 工具体（ServerToolsList 对位件）：折叠也装载（卡头需显示工具计数），
+        // 单服务失败独立降级不阻断同卡其余态。
+        if (p.serverId.isNotEmpty()) {
+            ServerToolsBody(
+                source = tools,
+                svcId = p.serverId,
+                changesTick = changesTick,
+                onSummary = { toolsSummary = it },
+            )
+        }
     }
 }
