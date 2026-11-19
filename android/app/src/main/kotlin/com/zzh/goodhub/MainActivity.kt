@@ -39,25 +39,30 @@ class MainActivity : FlutterActivity() {
                 "task_ledger" to { flutterEngine.navigationChannel.pushRoute("/debug/task_ledger") },
                 "update" to { flutterEngine.navigationChannel.pushRoute("/debug/update") },
             )
-            DebugBridge(
-                uiTreeProvider = { collectDebugUiTree(window.decorView) },
-                screenshotProvider = { com.appdebugbridge.DebugScreenshot.capture(this) ?: ByteArray(0) },
-                actionHandler = { action, args ->
-                    when (action) {
-                        "navigate" -> {
-                            val page = args["page"] as? String
-                            if (page != null && routes.containsKey(page)) {
-                                runOnUiThread { routes[page]?.invoke() }
-                                "ok"
-                            } else {
-                                error("未登记的页面路由：$page")
+            // 失败只留痕不阻断 App 启动（README 口径：端口占用等仅记日志）。
+            try {
+                DebugBridge(
+                    uiTreeProvider = { collectDebugUiTree(window.decorView) },
+                    screenshotProvider = { com.appdebugbridge.DebugScreenshot.capture(this) ?: ByteArray(0) },
+                    actionHandler = { action, args ->
+                        when (action) {
+                            "navigate" -> {
+                                val page = args["page"] as? String
+                                if (page != null && routes.containsKey(page)) {
+                                    runOnUiThread { routes[page]?.invoke() }
+                                    "ok"
+                                } else {
+                                    error("未登记的页面路由：$page")
+                                }
                             }
+                            "ping" -> "pong"
+                            else -> error("未注入的动作：$action")
                         }
-                        "ping" -> "pong"
-                        else -> error("未注入的动作：$action")
-                    }
-                },
-            ).also { it.start() }
+                    },
+                ).also { it.start() }
+            } catch (e: Exception) {
+                android.util.Log.w("debug-bridge", "挂载失败（端口占用等，不阻断启动）: ${e.message}")
+            }
         }
     }
 
