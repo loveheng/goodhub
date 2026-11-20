@@ -42,6 +42,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import com.zzh.goodhub.ui.richtext.RichTextCore
+import com.zzh.goodhub.ui.richtext.RichTextView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -211,12 +213,14 @@ fun ChatPage(
     }
 
     ModalNavigationShell(
-        drawerContent = {
+        drawerContent = { closeDrawer ->
             ConversationDrawer(
                 conversations = conversations,
                 currentId = currentId,
                 onNew = {
                     scope.launch {
+                        // 对位旧版：点条目/新会话即关抽屉（原生侧漏关，会话在抽屉后加载不可见）。
+                        closeDrawer()
                         // 保真A｜1：当前会话保底落盘 + 内核态重置（新会话懒建）。
                         source?.newSession(TrackEntryCodecBridge.encodeTrack(status.flushedTracks), input)
                         status.resetForSession()
@@ -228,6 +232,8 @@ fun ChatPage(
                 },
                 onLoad = { meta ->
                     scope.launch {
+                        // 对位旧版：选中即关抽屉，加载的会话才可见。
+                        closeDrawer()
                         // 保真A｜1：保底落盘当前 + adoptSnapshot + 轨道恢复。
                         val restore = source?.loadSession(meta.id, TrackEntryCodecBridge.encodeTrack(status.flushedTracks), input)
                         status.resetForSession()
@@ -458,7 +464,7 @@ private fun tDanger(): Color = LocalConsoleTokens.current.danger
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ModalNavigationShell(
-    drawerContent: @Composable () -> Unit,
+    drawerContent: @Composable (closeDrawer: () -> Unit) -> Unit,
     content: @Composable (openDrawer: () -> Unit) -> Unit,
 ) {
     val drawerState = androidx.compose.material3.rememberDrawerState(
@@ -498,7 +504,9 @@ private fun ModalNavigationShell(
                     },
                 shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
                 color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
-            ) { drawerContent() }
+            ) {
+                drawerContent { scope.launch { drawerState.close() } }
+            }
         },
     ) {
         content {
@@ -513,13 +521,15 @@ fun TrackEntryView(entry: TrackEntry) {
     val t = LocalConsoleTokens.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         when (entry) {
-            is TrackText -> Text(
-                text = entry.text,
-                style = TextStyle(fontSize = Fsz.body),
-                modifier = Modifier
+            is TrackText -> Column(
+                Modifier
                     .background(t.terminalMuted.copy(alpha = 0.08f), RoundedCornerShape(t.cardRadius.dp))
                     .padding(8.dp),
-            )
+            ) {
+                // 对位旧 streaming_rich_text：轨道文本走富文本渲染（粗体/行内代码/列表），
+                // 纯 Text 会把 **内容** 级 Markdown 原样裸露。
+                RichTextView(remember(entry.text) { RichTextCore.parse(entry.text) })
+            }
             is TrackThinking -> Column {
                 Text(
                     text = if (entry.expanded) "思考过程 ▾" else "思考过程 ▸",

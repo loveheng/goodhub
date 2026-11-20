@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import com.zzh.goodhub.ui.richtext.StreamingRichText
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,14 +98,16 @@ private fun TrackTextEntry(entry: TrackText) {
     val t = LocalConsoleTokens.current
     var tick by remember { mutableIntStateOf(0) }
     remember(entry) { entry.listeners.apply { clear(); add { tick++ } } }
-    Text(
-        text = entry.text,
-        style = TextStyle(fontSize = Fsz.body),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(t.terminalMuted.copy(alpha = 0.08f), RoundedCornerShape(t.cardRadius.dp))
             .padding(8.dp),
-    )
+    ) {
+        // 对位旧 streaming_rich_text：轨道文本走流式富文本渲染（粗体/列表/行内码
+        // 等 Markdown 子集），纯 Text 会把 **内容** 级 Markdown 原样裸露。
+        StreamingRichText(entry.text)
+    }
 }
 
 /** 思考轨（展示 only：reasoning_content；默认收起，点击展开/收起）。 */

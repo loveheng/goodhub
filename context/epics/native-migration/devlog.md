@@ -12,3 +12,5 @@ last-merge: 2026-11-20
 - [2026-11-20] [验证]: assembleDebug 绿 + 独立 screencap 实证：抽屉表面 0→2800 铺满（修复前 141→2700 被系统栏夹住），内容经 statusBars/navigationBarsPadding 自垫、图标行贴手势条
 - [2026-11-21] [变更]: 会话页布局核对批（对照 pre-p5-dart-archive 基线帧）：ChatComposer 模型药丸宽度行为对位旧 Flutter Flexible——固定 140dp（短名撑满/长名恒截断）改 weight(1f, fill=false) 随内容收缩、空间不足才省略；顶栏/状态带/示例胶囊/composer 结构逐项核对无缺失
 - [2026-11-21] [验证]: assembleDebug 绿 + 真机截图实证：模型胶囊完整显示「自动（云端 · GLM-5.3-Flash）」不截断，随内容收缩对齐旧 Flutter chip 形态
+- [2026-11-21] [变更]: 会话内容渲染对账修复（用户点名项）：①真正渲染路径=DualTrackStream.TrackTextEntry（非 ChatPage.TrackEntryView，两条路径都接富文本）——纯 Text 裸露 **内容** 级 Markdown，接线 StreamingRichText（稳定前缀缓存+流式重解析，RichTextView 全块渲染）②抽屉点选会话漏关抽屉（onLoad/onNew 补 closeDrawer：ModalNavigationShell 签名改传回调，M3 槽位盒被 DrawerDefaults.windowInsets 内缩的窗格保留 layout 层全屏展开）③诊断遗留：richtext JVM 单测因 Rust 绑定 UnsatisfiedLinkError 不可行已删
+- [2026-11-21] [验证]: assembleDebug 绿 + 真机实证：会话回复粗体渲染为真粗体、围栏代码块渲染为等宽灰底卡；抽屉点选会话即关闭（onLoad/onNew 补 closeDrawer 回调经 ModalNavigationShell 下传）
