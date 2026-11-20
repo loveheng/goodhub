@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -98,7 +100,12 @@ fun ConversationDrawer(
         query.isBlank() || it.title.lowercase().contains(query.trim().lowercase())
     }
 
-    Column {
+    // 抽屉窗格已 insets 清零铺满全屏——内容自垫状态栏/导航栏（e2e 口径）。
+    Column(
+        Modifier
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),

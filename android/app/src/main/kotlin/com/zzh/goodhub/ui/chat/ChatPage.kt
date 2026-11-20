@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -50,6 +52,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import goodhub.core.track.TrackBreaker
 import goodhub.core.track.TrackConfirm
@@ -464,9 +468,36 @@ private fun ModalNavigationShell(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            // 保真 UI 债：原版抽屉 ~82% 宽露右侧聊天（非全宽遮罩）。
-            androidx.compose.material3.ModalDrawerSheet(
-                modifier = Modifier.fillMaxWidth(0.82f),
+            // e2e 口径（同五子页批）：M3 ModalNavigationDrawer 的抽屉槽位盒被
+            // DrawerDefaults.windowInsets（systemBars）内缩，windowInsets 参数只垫
+            // 内容、动不了槽位——layout 层把窗格测量扩回全屏、放置上移 statusBars，
+            // 系统栏留白由 ConversationDrawer 自垫。保真 UI 债：原版抽屉 ~82% 宽。
+            val view = LocalView.current
+            androidx.compose.material3.Surface(
+                modifier = Modifier
+                    .fillMaxWidth(0.82f)
+                    .layout { measurable, constraints ->
+                        val rootInsets = androidx.core.view.ViewCompat.getRootWindowInsets(view)
+                        val top = rootInsets
+                            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                            ?.top?.takeIf { it > 0 } ?: 0
+                        val bottom = rootInsets
+                            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+                            ?.bottom?.takeIf { it > 0 } ?: 0
+                        val placeable = measurable.measure(
+                            Constraints(
+                                minWidth = constraints.maxWidth,
+                                maxWidth = constraints.maxWidth,
+                                minHeight = 0,
+                                maxHeight = constraints.maxHeight + top + bottom,
+                            )
+                        )
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            placeable.placeRelative(0, -top)
+                        }
+                    },
+                shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
+                color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
             ) { drawerContent() }
         },
     ) {

@@ -5,9 +5,12 @@ import com.zzh.goodhub.ui.chat.ChatPageUiSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Memory
@@ -107,8 +110,17 @@ fun GoodhubShell(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet {
-                Column(Modifier.padding(12.dp)) {
+            // e2e 口径（同五子页批）：抽屉窗格 insets 清零铺满全屏，内容自垫
+            // statusBars/navigationBars——默认 systemBars insets 会把面板夹在系统栏之间不贴边。
+            ModalDrawerSheet(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+            ) {
+                Column(
+                    Modifier
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(12.dp)
+                ) {
                     Text(
                         text = "GoodHub",
                         style = TextStyle(
