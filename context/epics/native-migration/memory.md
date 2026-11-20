@@ -2,8 +2,9 @@
 dev-loop: memory
 format: v1
 epic: native-migration
-total-merged: 2
-last-merge: 2026-11-18
+total-merged: 3
+last-merge: 2026-11-20
+state: maintenance
 ---
 
 # native-migration
@@ -30,6 +31,19 @@ last-merge: 2026-11-18
 - 环境裁决（用户）：app_debug_bridge path 依赖摘除（桥仓 11-10 f56ff8f 转纯 Android 库删 pubspec）→ Dart 调试桥退役（640 行 + 测试 4 件 + main.dart 三触点）；真机调试桥重建归 native 侧
 - 断言面：向量 35 case（stream 10/hybrid 16/tool_accum 9）+ 源 golden 回归全绿；analyze 0 issue
 
+## P1–P5 施工批（2026-11-20 归并三）
+
+- P1 抽纯：:core 九包 21 文件 2763 行 + 九族 85 向量全绿，阶段验收签字（pii_fence D2 计数器/task_plan lastEvents 两处边界按实然冻结）
+- P2 lib/mcp 原生化：纯逻辑十件（McpException/ChatMessageData/ToolVisibility/JsonRpc/ServerCapabilities/SamplingQuota/McpClientFace/McpTaskQueue/ServerProber/ToolRouter）+ 轻渗透五件（Backoff/ServerEndpoint/ConnectionHealth/McpClientCore/McpConnectionCore）+ 重渗透三件（goodhub.core.plugin）+ 桥面（HttpTransportMirror/McpHealthScheduler/McpAssemblyCore/MountAssembler）+ 依赖族十件（RefStore/HydratingExecutor/DiscoveryExecutor/PermissionGateway/SkillActivation/LocalResourceTool/MemoryTool/DeviceToolFaceAllow/CowSkillSync/LocalToolChain）+ P2｜4 双客户端连桩对拍四族逐位一致 → **G1 签字**（commit ca93074）
+- P3 宿主服务归位：六桥件（ResourceStore/MemoryStore/Update/ByokStore/PiiFence/FencedCloudEngine）+ 路由件族（CapabilityRouter 六段判定/DeviceLoadCoordinator 冷装载 A/B/C/RouteProbes 单点取证/CloudLeg/DeviceLeg 零产出归因+evictionLifecycleDied 过滤）+ OnDeviceChatPromptBuilder/HistoryPolicy 三策略族 + McpRuntimeAssembler 编排；真机冒烟：端侧 HTP0 32.4 tok/s（nGpuLayers=-1 在位）+ 云路 GLM 全回复 → **G2 签字 2026-11-19：Dart 绝对只读单向阀**（像素基线四屏 ≤0.42% + release 冒烟 FATAL=0）
+- P4 Compose 平移：:core:tokens 四套 token + 原语族 + GateCardFrame 卡族三件 + 设置段族 15/15 + 页面壳 5/5 + rich_text 解析器五切片 + 装配壳（GoodhubShell/NativeShellActivity/Haptics）+ 聊天批（ChatStatusController/ConversationDrawer/ChatPage/DualTrackStream）
+- P5 收官：tag pre-p5-dart-archive → Dart 物理删除（4fd59db，457 文件）+ 构建链 Gradle-only（assembleDebug/Release 双绿零 Flutter）+ NativeShellActivity 接管启动位 + 云路聊天真机验收（GLM 回复 FATAL=0）
+- 装配壳后接线批：引擎客户端接线（EngineClient Bundle 管线/HybridEngineFace/ModelRegistry/DataPlaneFrameReader，51 例绿）+ 网关D（GatewayServer :8766 Guarded 链+PII 遮蔽+ops 审计，真机验收全绿含 PII 出站实锤）+ 余项四件（DispatchProfile 查表——测试先拦 routeBlockedFor「无画像≠双坏」null==null 混判 bug/RC 端侧模型段/abort→cancelActive/pendingLoad 预热，20 例绿）+ C｜2 终验第四轮达标（settings 69.25% 定性内容态）
+- debug-bridge 全端口适配批：14 端口装配（ShellNavBus 单源/DebugNavGraph 纯规格/DebugFacts 四探针/DebugTokenStore Q7）+ 测试 35 例新增（全量 406 绿）+ 真机验收四项（state/capabilities/plan→run 执行/revision bump）全过；编排面请求格式备忘=plan POST 体 targetNodeId、runs POST 体 {steps} 回填、runs GET=method_not_allowed
+- UI 对账批：AppTheme 补 background/surfaceContainer* 映射（消顶栏/正文断层）+ 记忆看板双层顶栏收口 + enableEdgeToEdge（decor frame [0,141][1272,2716]→全屏）+ 五子页 Scaffold insets 清零 + 桥发现行补 [debug-bridge] 契约前缀 + 桥主进程守卫（:engine 双实例消歧）+ screenshot 端点空字节修复 + Tab 折行/双 v 文案归一
+- 标记结算：全仓 16 处 DEGRADE 均为带日志 fail-safe 降级（McpAssemblyCore×4/RouteProbes×4/OnDeviceChatPromptBuilder/MemoryStoreBridge rotate 等），定性=(风险)观察项随运行数据复评，无 UNCERTAIN 存量
+- 风险观察（G2 转办三项随运行复评）：ref-store spilled / geniex create 不可取消 / LiteRT responseFormat 实证
+
 ## 断点
-- [断点] 下一步：P5 ::done 收口签字（待用户触发）；验收遗留=visual/baseline|diff 端点未过（视觉回归面非本批验收口径）
+- [断点] 已完结：P5 全量收口：设计稿施工序 P0→P5 全闭环（Dart 物理删除+Gradle-only+云路真机验收）；UI 换装对账四批修复+debug-bridge 全端口真机验收四项实证；标记结算 16 处 DEGRADE 定性带日志 fail-safe 观察项
 - [G2 签字] 2026-11-19 用户签字通过（机械判据四项全绿：测试/向量集 + UNCERTAIN 清零 + 像素基线同态对比四屏 ≤0.42%、drawer/settings 超标项掩码定性为内容态差异 + release(4018) 冒烟 FATAL=0）。**Dart 绝对只读单向阀自此生效**：lib/ 冻结为只读参考面，混态不对外发布；后续走 P4（只发布规范级）/P5 收口
