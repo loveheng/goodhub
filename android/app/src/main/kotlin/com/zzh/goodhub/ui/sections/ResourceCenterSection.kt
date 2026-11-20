@@ -170,7 +170,7 @@ fun ResourceCenterSection(
         if (source != null && entries.isEmpty() && error == null) {
             Column(Modifier.padding(vertical = 6.dp)) {
                 Text(
-                    text = "暂无资源。点右上 + 导入文本文件（txt/md/json/csv 等，≤10MB）。",
+                    text = "暂无资源。点本行上方「资源中心」行尾的导入图标导入文本文件（txt/md/json/csv 等，≤10MB）。",
                     style = TextStyle(fontSize = Fsz.note, color = t.terminalMuted),
                 )
             }

@@ -1,6 +1,7 @@
 package com.zzh.goodhub.mcpbridge
 
 import goodhub.core.cloud.CloudChatRequest
+import goodhub.core.cloud.CloudToolSchema
 import goodhub.core.cloud.CloudDone
 import goodhub.core.cloud.CloudHttpException
 import goodhub.core.cloud.CloudStreamEvent
@@ -53,7 +54,20 @@ class ByokCloudEngine(
                 linkedMapOf<String, Any?>(
                     "model" to profile.model,
                     "messages" to request.messages.map { encodeMessage(it) },
-                    "tools" to request.tools.map { it.toJson() },
+                    // OpenAI 兼容工具形状（Dart openai_chat_client.dart 口径镜像）：
+                    // {type:"function", function:{name, description, parameters}}
+                    // —— CloudToolSchema.toJson() 是 Anthropic 形状（input_schema），
+                    // 直发即 HTTP 400（"A required tool parameter is missing" 实证）。
+                    "tools" to request.tools.map { s ->
+                        linkedMapOf<String, Any?>(
+                            "type" to "function",
+                            "function" to linkedMapOf<String, Any?>(
+                                "name" to s.name,
+                                "description" to s.description,
+                                "parameters" to CloudToolSchema.canonicalParameters(s.parametersSchema),
+                            ),
+                        )
+                    },
                     "stream" to true,
                     "temperature" to request.temperature,
                     "max_tokens" to request.maxTokens,
@@ -98,13 +112,18 @@ class ByokCloudEngine(
                                         name = fn?.get("name") as? String ?: "",
                                     )
                                 }
+                                // 增量契约（CloudToolCallDelta：argumentsDelta 逐片追加）：
+                                // 只发本片增量，禁发累计全量（消费面适配器逐片 append——
+                                // 发全量即参数爆炸拼接，真机确认卡参数页实证）。
+                                val before = acc.arguments.length
                                 (fn?.get("arguments") as? String)?.let { acc.arguments.append(it) }
+                                val increment = acc.arguments.substring(before)
                                 events.add(
                                     CloudToolCallDelta(
                                         index = index,
                                         id = acc.id.takeIf { it.isNotEmpty() },
                                         name = acc.name.takeIf { it.isNotEmpty() },
-                                        argumentsDelta = acc.arguments.toString(),
+                                        argumentsDelta = increment,
                                     ),
                                 )
                             }

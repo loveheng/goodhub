@@ -72,6 +72,7 @@ class GatewayConsentController {
             if (!f.isDone) {
                 timedOut = true // 先示明原因（卡面重建），2s 后收口
                 Thread.sleep(2_000)
+                pending = null // 收口同步摘卡（bug 修复：原只 complete Future，卡面永挂「已超时」）
                 f.complete(GateDecision(approved = false, reason = "确认超时（45s）"))
             }
         }

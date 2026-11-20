@@ -14,12 +14,11 @@ import kotlin.test.Test
  */
 class StreamReplayVectorTest {
     private val cases: List<Map<String, *>> by lazy {
-        var dir = java.io.File(System.getProperty("user.dir"))
-        while (!java.io.File(dir, "pubspec.yaml").exists()) {
-            dir = dir.parentFile ?: error("仓库根未定位（无 pubspec.yaml）")
-        }
-        val file = java.io.File(dir, "test/golden/stream_replay_vectors.json")
-        val root = Gson().fromJson(file.readText(), Map::class.java) as Map<String, *>
+        // P5 后单副本落 :core 测试资源（Dart 面退役，仓根 test/golden 已随 P5 删除）。
+        val stream = java.util.Objects.requireNonNull(
+            StreamReplayVectorTest::class.java.getResourceAsStream("/golden/stream_replay_vectors.json"),
+        ) { "向量 JSON 缺失：core/src/test/resources/golden/stream_replay_vectors.json" }
+        val root = Gson().fromJson(stream.reader(), Map::class.java) as Map<String, *>
         @Suppress("UNCHECKED_CAST")
         root["cases"] as List<Map<String, *>>
     }

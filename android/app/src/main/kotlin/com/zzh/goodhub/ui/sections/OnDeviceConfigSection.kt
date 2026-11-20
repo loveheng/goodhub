@@ -189,7 +189,8 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                             text = if (st.installing || pct != null) {
                                 "下载中 $pct%（通用核心 + 芯片件 v${st.arch} 两段，断点续传）"
                             } else if (st.installed) {
-                                "已装 v${st.version}（NPU v${st.arch}）· 占用 ${sizeLabelUi(st.sizeBytes)}"
+                                // st.arch 本身已带 v 前缀（如 v79），此处不再拼 "v" 防双 v。
+                                "已装 v${st.version}（NPU ${st.arch}）· 占用 ${sizeLabelUi(st.sizeBytes)}"
                             } else if (st.supported) {
                                 "未安装——装后 GenieX 引擎可走 NPU 档（通用核心 + 本机芯片件两段自动下载）"
                             } else {
@@ -243,7 +244,8 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                             } else if (!st.supported) {
                                 "本机无 Hexagon NPU 运行库（该引擎走 GPU/云端）"
                             } else if (st.installed) {
-                                "已装 v${st.arch} · 占用 ${sizeLabelUi(st.sizeBytes)}"
+                                // st.arch 本身已带 v 前缀（v79），不再拼 "v"。
+                                "已装 ${st.arch} · 占用 ${sizeLabelUi(st.sizeBytes)}"
                             } else if (!st.registered) {
                                 "清单未收录本机代际 v${st.arch}（该引擎走 GPU/云端）"
                             } else {

@@ -31,5 +31,5 @@ last-merge: 2026-11-18
 - 断言面：向量 35 case（stream 10/hybrid 16/tool_accum 9）+ 源 golden 回归全绿；analyze 0 issue
 
 ## 断点
-- [断点] 下一步：P5 退役段全收官（P5｜0-7）：Dart 物理删除（457 文件，回溯锚 pre-p5-dart-archive）/构建链 Gradle-only（assembleDebug+assembleRelease 双绿）/双轨切流（启动位 NativeShellActivity）/真机云路聊天轮实测通过（GLM 回复渲染/pill=done/FATAL=0）/Release 渠道构建验证通过；epic native-migration 主体完成——收尾挂账：dogfood 渠道策略、双层 TopAppBar 嵌套 UI 调优、Toast 复验、#4 confirm-gate 像素基线、观察项两项
+- [断点] 下一步：P5 ::done 收口签字（待用户触发）；验收遗留=visual/baseline|diff 端点未过（视觉回归面非本批验收口径）
 - [G2 签字] 2026-11-19 用户签字通过（机械判据四项全绿：测试/向量集 + UNCERTAIN 清零 + 像素基线同态对比四屏 ≤0.42%、drawer/settings 超标项掩码定性为内容态差异 + release(4018) 冒烟 FATAL=0）。**Dart 绝对只读单向阀自此生效**：lib/ 冻结为只读参考面，混态不对外发布；后续走 P4（只发布规范级）/P5 收口

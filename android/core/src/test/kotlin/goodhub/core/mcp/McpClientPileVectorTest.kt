@@ -16,11 +16,11 @@ import java.io.File
 class McpClientPileVectorTest {
 
     private fun loadJson(): JsonObject {
-        var dir = File(System.getProperty("user.dir"))
-        while (!File(dir, "pubspec.yaml").exists()) {
-            dir = dir.parentFile ?: error("repo root not found")
-        }
-        return JsonParser.parseString(File(dir, "test/golden/mcp_client_pile_vectors.json").readText()).asJsonObject
+        // P5 后单副本归原生：classpath 资源加载（原 pubspec.yaml 锚随 Dart 删除失效）。
+        val loader = McpClientPileVectorTest::class.java.classLoader
+        val stream = loader.getResourceAsStream("golden/mcp_client_pile_vectors.json")
+            ?: error("向量 JSON 缺失：core/src/test/resources/golden/mcp_client_pile_vectors.json")
+        return JsonParser.parseString(stream.reader().readText()).asJsonObject
     }
 
     private class PileTransport(private val case: JsonObject) : TransportMirror {

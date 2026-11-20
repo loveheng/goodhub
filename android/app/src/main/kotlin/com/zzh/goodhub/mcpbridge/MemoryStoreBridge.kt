@@ -71,6 +71,84 @@ class MemoryStoreBridge(
 
     fun listLessons(): List<MemoryEntryMirror> = readEntries(lessonsFile())
 
+    /** 编辑单条（保真B｜1 记忆板接线）：锚点条目正文重写；无锚点/缺席返 false。 */
+    fun updateEntry(id: String, content: String, lessons: Boolean): Boolean {
+        val f = if (lessons) lessonsFile() else memoryFile()
+        val entries = readEntries(f)
+        val idx = entries.indexOfFirst { it.id == id }
+        if (idx < 0) return false
+        val trimmed = content.trim()
+        if (trimmed.isEmpty()) return false
+        val updated = entries.toMutableList()
+        updated[idx] = entries[idx].copy(content = trimmed)
+        dir.mkdirs()
+        f.writeText(renderFile(updated))
+        return true
+    }
+
+    /** 删除单条（记忆板接线）：按 id 移除；无锚点/缺席返 false。 */
+    fun deleteEntry(id: String, lessons: Boolean): Boolean {
+        val f = if (lessons) lessonsFile() else memoryFile()
+        val entries = readEntries(f)
+        val kept = entries.filter { it.id != id }
+        if (kept.size == entries.size) return false
+        dir.mkdirs()
+        f.writeText(renderFile(kept))
+        return true
+    }
+
+    /** 粉碎 user 域（记忆板「粉碎用户级记忆」）：memory+lessons 双文件；返清除数。 */
+    fun purgeUserScope(): Int {
+        var purged = 0
+        for (f in listOf(memoryFile(), lessonsFile())) {
+            val entries = readEntries(f)
+            val kept = entries.filter { it.scope != "user" }
+            purged += entries.size - kept.size
+            if (kept.size != entries.size) {
+                dir.mkdirs()
+                f.writeText(renderFile(kept))
+            }
+        }
+        return purged
+    }
+
+    /** 全量导出（FC1 可恢复：memory + lessons 原文含锚点行）。 */
+    fun exportAll(): String = buildString {
+        listOf(memoryFile() to "# Memory", lessonsFile() to "# Lessons").forEach { (f, header) ->
+            append(header).append("\n\n")
+            append(if (f.exists()) f.readText() else "")
+            append("\n\n")
+        }
+    }
+
+    /** ops.log 审计行（JSONL 解析；损坏行跳过留痕）。 */
+    data class OpsLine(val ok: Boolean, val tool: String, val server: String, val ts: String, val error: String?)
+
+    fun listOps(): List<OpsLine> {
+        val f = opsFile()
+        if (!f.exists()) return emptyList()
+        val gson = com.google.gson.Gson()
+        val out = mutableListOf<OpsLine>()
+        f.readLines().forEach { line ->
+            if (line.isBlank()) return@forEach
+            runCatching {
+                val m = gson.fromJson(line, Map::class.java) as Map<*, *>
+                out.add(
+                    OpsLine(
+                        ok = m["ok"] == true,
+                        tool = m["tool"] as? String ?: "?",
+                        server = m["server"] as? String ?: "local",
+                        ts = m["ts"] as? String ?: "",
+                        error = m["error"] as? String,
+                    ),
+                )
+            }.onFailure {
+                System.err.println("[DEGRADE] memory-store: ops 行解析失败: ${line.take(60)}")
+            }
+        }
+        return out
+    }
+
     /** 卸载清扫（D8 生命周期绑定）：清除 memory + lessons 中 srv:<serverId> 绑定条目。 */
     fun purgeServerScope(serverId: String): Int {
         require(serverId.isNotEmpty()) { "serverId 不能为空" }

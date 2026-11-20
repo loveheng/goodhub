@@ -2,6 +2,8 @@ package com.zzh.goodhub.ui.pages
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,7 +35,6 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -97,7 +98,7 @@ interface MemoryStoreUiSource {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MemoryBoardPage(source: MemoryStoreUiSource?) {
+fun MemoryBoardPage(source: MemoryStoreUiSource?, onFlash: (String) -> Unit = {}) {
     val t = LocalConsoleTokens.current
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(0) }
@@ -108,10 +109,19 @@ fun MemoryBoardPage(source: MemoryStoreUiSource?) {
     var opsOnlyFail by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
+    var purgeConfirm by remember { mutableStateOf(false) }
+    var editTarget by remember { mutableStateOf<MemoryEntryUi?>(null) }
+    var editText by remember { mutableStateOf("") }
+    var editLessons by remember { mutableStateOf(false) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
     fun reload() {
         scope.launch {
-            if (source == null) return@launch
+            if (source == null) {
+                error = "记忆库装配缺席（宿主未注入源）"
+                loaded = true
+                return@launch
+            }
             try {
                 memories = source.listMemories()
                 lessons = source.listLessons()
@@ -119,6 +129,8 @@ fun MemoryBoardPage(source: MemoryStoreUiSource?) {
                 error = null
             } catch (e: Exception) {
                 error = "记忆库初始化失败: $e"
+            } finally {
+                loaded = true
             }
         }
     }
@@ -128,34 +140,35 @@ fun MemoryBoardPage(source: MemoryStoreUiSource?) {
         scope.launch {
             val text = source?.exportAll() ?: ""
             if (text.isEmpty()) {
-                // TODO-PLACEHOLDER: 剪贴板注入由宿主 Scaffold 面承载（装配壳落位）
+                onFlash("记忆库为空（无导出内容）")
                 return@launch
             }
+            clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
+            onFlash("已复制全量到剪贴板（含锚点，FC1 可恢复）")
         }
     }
 
+    // insets 清零理由同 SettingsPage（壳级已消费，防双份留白）。
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("记忆看板") },
-                actions = {
-                    IconButton(onClick = ::export) {
-                        Icon(Icons.Outlined.IosShare, contentDescription = "复制全量到剪贴板（含锚点）")
-                    }
-                    IconButton(onClick = {
-                        scope.launch {
-                            val purged = source?.purgeUserScope() ?: 0
-                            reload()
-                            // 粉碎反馈经页面级 toast（装配壳落位）。
-                        }
-                    }) {
-                        Icon(Icons.Outlined.DeleteSweep, contentDescription = "粉碎用户级记忆", tint = t.danger)
-                    }
-                },
-            )
-        },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        // 双层顶栏挂账收口：壳级顶栏已带「记忆看板」标题+返回，本页不再自起
+        // TopAppBar——导出/粉碎降为顶栏下的动作行（状态单源仍在本页）。
     ) { inner ->
         Column(Modifier.padding(inner)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                IconButton(onClick = ::export) {
+                    Icon(Icons.Outlined.IosShare, contentDescription = "复制全量到剪贴板（含锚点）")
+                }
+                IconButton(onClick = {
+                    // 粉碎确认（危险操作二次确认；srv 级保留语义随文案明示）。
+                    purgeConfirm = true
+                }) {
+                    Icon(Icons.Outlined.DeleteSweep, contentDescription = "粉碎用户级记忆", tint = t.danger)
+                }
+            }
             TabRow(selectedTabIndex = tab) {
                 listOf("记忆条目", "踩坑教训", "操作审计", "提示词").forEachIndexed { i, label ->
                     Tab(
@@ -190,18 +203,88 @@ fun MemoryBoardPage(source: MemoryStoreUiSource?) {
                     modifier = Modifier.padding(16.dp),
                     style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.telemetry),
                 )
-                tab == 0 -> EntriesTab(memories, lessons = false)
-                tab == 1 -> EntriesTab(lessons, lessons = true)
+                tab == 0 -> EntriesTab(
+                    memories,
+                    lessons = false,
+                    onEdit = { editTarget = it; editText = it.content; editLessons = false },
+                    onDelete = { e ->
+                        scope.launch {
+                            val ok = source?.deleteEntry(e.id!!, false) ?: false
+                            if (ok) { reload(); onFlash("已删除：${e.id}") } else onFlash("删除失败")
+                        }
+                    },
+                )
+                tab == 1 -> EntriesTab(
+                    lessons,
+                    lessons = true,
+                    onEdit = { editTarget = it; editText = it.content; editLessons = true },
+                    onDelete = { e ->
+                        scope.launch {
+                            val ok = source?.deleteEntry(e.id!!, true) ?: false
+                            if (ok) { reload(); onFlash("已删除：${e.id}") } else onFlash("删除失败")
+                        }
+                    },
+                )
                 tab == 2 -> OpsTab(ops, opsQuery, opsOnlyFail, onQueryChange = { opsQuery = it }, onOnlyFailChange = { opsOnlyFail = it })
                 else -> PromptsOverviewSection(source = null, onFlash = { })
             }
         }
     }
+    // —— 粉碎确认弹卡（保真B｜1：危险操作二次确认 + srv 级保留语义明示）——
+    if (purgeConfirm) {
+        AlertDialog(
+            onDismissRequest = { purgeConfirm = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    purgeConfirm = false
+                    scope.launch {
+                        val purged = source?.purgeUserScope() ?: 0
+                        reload()
+                        onFlash("已粉碎 user 域条目 $purged 条（srv 级保留）")
+                    }
+                }) { Text("粉碎", color = t.danger) }
+            },
+            dismissButton = { TextButton(onClick = { purgeConfirm = false }) { Text("取消") } },
+            title = { Text("粉碎用户级记忆") },
+            text = { Text("将清除 user 域全部记忆与教训条目（srv 级保留），操作不可恢复。") },
+        )
+    }
+    // —— 编辑弹卡（保真B｜1：锚点条目正文重写）——
+    editTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editTarget = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        val ok = source?.updateEntry(target.id!!, editText, editLessons) ?: false
+                        if (ok) { reload(); onFlash("已更新：${target.id}") } else onFlash("更新失败")
+                    }
+                    editTarget = null
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { editTarget = null }) { Text("取消") } },
+            title = { Text("编辑条目 ${target.id}") },
+            text = {
+                TextField(
+                    value = editText,
+                    onValueChange = { editText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 8,
+                )
+            },
+        )
+    }
 }
 
 /** Tab ①②：记忆 / 教训条目面（最新在上，与审计 Tab 同视角）。 */
 @Composable
-private fun EntriesTab(entries: List<MemoryEntryUi>, lessons: Boolean) {
+private fun EntriesTab(
+    entries: List<MemoryEntryUi>,
+    lessons: Boolean,
+    onEdit: (MemoryEntryUi) -> Unit,
+    onDelete: (MemoryEntryUi) -> Unit,
+) {
     LazyColumn(Modifier.padding(12.dp)) {
         if (entries.isEmpty()) {
             item {
@@ -213,14 +296,19 @@ private fun EntriesTab(entries: List<MemoryEntryUi>, lessons: Boolean) {
             }
         }
         items(entries.size) { i ->
-            EntryCard(entries[entries.size - 1 - i], lessons)
+            EntryCard(entries[entries.size - 1 - i], lessons, onEdit, onDelete)
             Spacer(Modifier.height(8.dp))
         }
     }
 }
 
 @Composable
-private fun EntryCard(e: MemoryEntryUi, lessons: Boolean) {
+private fun EntryCard(
+    e: MemoryEntryUi,
+    lessons: Boolean,
+    onEdit: (MemoryEntryUi) -> Unit,
+    onDelete: (MemoryEntryUi) -> Unit,
+) {
     val t = LocalConsoleTokens.current
     val hasAnchor = e.id != null
     Column(
@@ -249,10 +337,10 @@ private fun EntryCard(e: MemoryEntryUi, lessons: Boolean) {
                 ),
             )
             if (hasAnchor) {
-                IconButton(onClick = { /* 编辑弹卡归卡族批接线 */ }) {
+                IconButton(onClick = { onEdit(e) }) {
                     Icon(Icons.Filled.Edit, contentDescription = "编辑", modifier = Modifier.width(18.dp))
                 }
-                IconButton(onClick = { /* 删除弹卡归卡族批接线 */ }) {
+                IconButton(onClick = { onDelete(e) }) {
                     Icon(Icons.Outlined.Delete, contentDescription = "删除该条", modifier = Modifier.width(18.dp))
                 }
             }

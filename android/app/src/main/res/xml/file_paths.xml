@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 保真B｜1b：资源导出副本共享路径（FileProvider；RC6 外部打开临时副本）。 -->
+<paths>
+    <files-path name="exports" path="exports/" />
+    <cache-path name="imports" path="imports/" />
+</paths>

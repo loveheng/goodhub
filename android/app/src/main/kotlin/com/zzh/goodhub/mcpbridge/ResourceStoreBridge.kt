@@ -258,6 +258,13 @@ class ResourceStoreBridge(
         runCatching { entityFile(id).delete() }
     }
 
+    /** 导出实体到目标文件（保真B｜1b 外部打开/分享副本；适配器消费面）。 */
+    fun exportTo(id: String, target: File) {
+        val bytes = readEntityBytes(id)
+        target.parentFile?.mkdirs()
+        atomicWrite(target, bytes)
+    }
+
     /** 原子写唯一入口：tmp → rename（防同路径并发与崩溃半截文件）。 */
     private fun atomicWrite(target: File, bytes: ByteArray) {
         val tmp = File(target.parentFile, target.name + ".tmp")

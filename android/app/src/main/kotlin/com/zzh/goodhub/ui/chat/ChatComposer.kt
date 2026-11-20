@@ -84,9 +84,9 @@ fun ChatComposer(
     val hasText = input.trim().isNotEmpty()
 
     Column(
+        // 保真 UI 债：原版 composer 与轨道同底色（无独立底带）——透传页面背景。
         modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
             .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
     ) {
         // 药丸输入条：状态带（running || hasContext 时展开，纯空闲收起高度 0——

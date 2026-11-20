@@ -1,5 +1,10 @@
 
-## [已决][G1] G1 决策门通过（2026-11-18 用户签字：放行 P3 平台层 ✅）
+## [已决][#29/1] PC 网关服务面原生化批次（2026-11-20 ::auto 按默认建议结算：单独立项「网关D」批次 ✅）
+
+- 背景：架构债 #29 补线完成判定触发链（Guarded 层 + 确认卡双路 + e2e 向量钉）；`gateway_security.guard` 的 PII 出站过滤（fail-closed 遮蔽）与 ops.log 审计段、PC 网关 HTTP 服务面（:8766 Streamable HTTP / tools/call 入口 / `GatewayControlSource` 生产实现 / Bearer 鉴权）仍无原生载体——Dart 侧随 P5 退役，原生化未立项。
+- 待决：是否单独立项「PC 网关服务面原生化」批次（PC 远程调用恢复可用）；补线范围已按「无服务面不造死代码」原则拆出该部分。
+- 默认建议：单独立项批次收编（涉及 HTTP 服务端栈选型 + 全屏呼叫路真实消费 + PII 出站契约），不入本 epic 收口签字。
+
 
 - 机械判据三件全过：core 测试全绿（:core 十五包 207+ case + :app mcpbridge 15 case）/ 向量集 100% 通过 / 双客户端连桩对拍一致（pile 四族 Dart vs Kotlin 同桩逐位一致）。
 - 护栏：arch-guard 三 K=0 + flutter analyze 0 issue + docs-lint 0 提示。

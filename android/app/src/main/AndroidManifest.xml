@@ -23,6 +23,7 @@
     <!-- 应用内自更新（self-update epic）：拉起系统安装器（Android 8+ 首次引导「安装未知应用」授权） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
+        android:name=".GoodhubApplication"
         android:label="拾圆"
         android:icon="@mipmap/ic_launcher">
         <!-- P5｜4 构建链 Gradle-only + P5｜6 双轨切流：Flutter 宿主（MainActivity/
@@ -67,12 +68,23 @@
              抽屉四入口；TC-debug Impeller meta-data 已随 Flutter 宿主摘除。 -->
         <activity
             android:name=".NativeShellActivity"
-            android:exported="true">
+            android:exported="true"
+            android:theme="@style/NormalTheme">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- 资源导出共享（保真B｜1b：RC6 外部打开临时副本走 FileProvider）。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <!-- TC12 L2 醒目呼叫：专用全屏确认 Activity（息屏也能亮屏置顶；singleInstance
              避免与 MainActivity 同栈堆叠）；由网关全屏通知（FULL_SCREEN_INTENT）拉起。 -->
         <activity

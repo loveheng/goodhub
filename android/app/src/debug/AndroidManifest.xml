@@ -3,9 +3,17 @@
      供 adb 驱动真机对拍/验收；release 构建不合并本覆盖（混态不对外发布）。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application>
+    <application
+        android:name=".GoodhubApplicationDebug"
+        tools:replace="android:name">
         <activity
             android:name=".NativeShellActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+        <!-- confirm-gate 僦素基线采集（#4）：L2 全屏确认卡放开 adb 驱动拉起，
+             release 构建不合并本覆盖（维持 exported=false 安全姿态）。 -->
+        <activity
+            android:name=".L2AlertActivity"
             android:exported="true"
             tools:replace="android:exported" />
     </application>

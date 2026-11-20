@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.ReceiptLong
@@ -27,11 +26,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -67,14 +67,41 @@ enum class ShellPage(val title: String) {
 fun GoodhubShell(
     onFlash: (String) -> Unit = {},
     chatSource: ChatPageUiSource? = null,
+    /** L2 确认卡控制器透传（架构债 #29 补线：聊天页挂载应用内确认卡）。 */
+    consentController: com.zzh.goodhub.ui.chat.GatewayConsentController? = null,
+    /** 记忆板真数据源透传（保真B｜1：null = 页面诚实降级态）。 */
+    memorySource: com.zzh.goodhub.ui.pages.MemoryStoreUiSource? = null,
+    /** 资源中心真数据源透传（保真B｜1b：null = 文件 Tab 诚实降级态）。 */
+    resourceSource: com.zzh.goodhub.ui.sections.ResourceStoreUiSource? = null,
+    /** 端侧模型段真数据源透传（余项接线批：null = 诚实降级态）。 */
+    onDeviceModelsSource: com.zzh.goodhub.ui.sections.OnDeviceModelUiSource? = null,
+    /** 更新页真数据源透传（保真B｜1c：null = 全按钮诚实降级态）。 */
+    updateSource: com.zzh.goodhub.ui.pages.UpdateServiceUiSource? = null,
+    /** 任务账本真数据源透传（保真B｜1c 账本件：null = 未启用诚实降级态）。 */
+    ledgerSource: com.zzh.goodhub.ui.sections.TaskLedgerUiSource? = null,
+    /** 设置段真数据源透传（保真B｜1c 余项：Cow 覆写库 + 全局 Prompt 库 + 端侧配置）。 */
+    cowSource: com.zzh.goodhub.ui.sections.CowOverridesUiSource? = null,
+    userPromptsSource: com.zzh.goodhub.ui.sections.UserPromptsUiSource? = null,
+    onDeviceConfigSource: com.zzh.goodhub.ui.sections.OnDeviceConfigUiSource? = null,
+    /** PC 网关段控制源透传（网关D：null = 网关段诚实降级态）。 */
+    gatewayControlSource: com.zzh.goodhub.ui.sections.GatewayControlSource? = null,
 ) {
     val t = LocalConsoleTokens.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    var stack by remember { mutableStateOf(listOf<ShellPage>()) }
+    // 页面栈单源 = ShellNavBus（debug-bridge 全端口适配批）：壳渲染消费 + 调试桥
+    // 装配面（debug 源集）观察/驱动共用；Activity 重建不清栈（刻意选择，见总线注释）。
+    val stack by ShellNavBus.stack.collectAsState()
+
+    // 抽屉展开态回填调试事实源（overlayStackProvider 口径：/shell/drawer 浮层节点）。
+    LaunchedEffect(drawerState) {
+        snapshotFlow { drawerState.currentValue }.collect {
+            com.zzh.goodhub.debug.DebugFacts.drawerOpen = it == DrawerValue.Open
+        }
+    }
 
     fun push(page: ShellPage) {
-        stack = stack + page
+        ShellNavBus.push(page)
     }
 
     ModalNavigationDrawer(
@@ -127,20 +154,18 @@ fun GoodhubShell(
         val top = stack.lastOrNull()
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = { Text(top?.title ?: "GoodHub") },
-                    navigationIcon = {
-                        if (top != null) {
-                            IconButton(onClick = { stack = stack.dropLast(1) }) {
+                // 主页（top==null）不渲染壳级顶栏——ChatPage 自带 TopAppBar，
+                // 双层嵌套挂账修复；壳级顶栏仅承载压入的子页面（标题+返回）。
+                if (top != null) {
+                    TopAppBar(
+                        title = { Text(top.title) },
+                        navigationIcon = {
+                            IconButton(onClick = { ShellNavBus.pop() }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                             }
-                        } else {
-                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                Icon(Icons.Filled.Menu, contentDescription = "菜单")
-                            }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             },
         ) { padding ->
             Box(
@@ -149,13 +174,23 @@ fun GoodhubShell(
                     .padding(padding),
             ) {
                 when (top) {
-                    ShellPage.SETTINGS -> com.zzh.goodhub.ui.pages.SettingsPage(onFlash)
-                    ShellPage.RESOURCE_CENTER -> com.zzh.goodhub.ui.pages.ResourceCenterPage(onFlash)
-                    ShellPage.MEMORY_BOARD -> com.zzh.goodhub.ui.pages.MemoryBoardPage(null)
-                    ShellPage.TASK_LEDGER -> com.zzh.goodhub.ui.pages.TaskLedgerPage(null)
-                    ShellPage.UPDATE -> com.zzh.goodhub.ui.pages.UpdatePage(null, onFlash)
+                    ShellPage.SETTINGS -> com.zzh.goodhub.ui.pages.SettingsPage(
+                        onFlash,
+                        onOpenUpdate = { push(ShellPage.UPDATE) },
+                        cowSource = cowSource,
+                        userPromptsSource = userPromptsSource,
+                        onDeviceConfigSource = onDeviceConfigSource,
+                        gatewaySource = gatewayControlSource,
+                    )
+                    ShellPage.RESOURCE_CENTER -> com.zzh.goodhub.ui.pages.ResourceCenterPage(
+                        onFlash, resourceSource, onDeviceModelsSource,
+                    )
+                    ShellPage.MEMORY_BOARD -> com.zzh.goodhub.ui.pages.MemoryBoardPage(memorySource, onFlash)
+                    ShellPage.TASK_LEDGER -> com.zzh.goodhub.ui.pages.TaskLedgerPage(ledgerSource)
+                    ShellPage.UPDATE -> com.zzh.goodhub.ui.pages.UpdatePage(updateSource, onFlash)
                     null -> com.zzh.goodhub.ui.chat.ChatPage(
                         source = chatSource,
+                        consentController = consentController,
                         onOpenPage = { page ->
                             push(
                                 when (page) {

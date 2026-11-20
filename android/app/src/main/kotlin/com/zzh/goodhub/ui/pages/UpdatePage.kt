@@ -1,5 +1,6 @@
 package com.zzh.goodhub.ui.pages
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -220,9 +221,10 @@ fun UpdatePage(source: UpdateServiceUiSource?, onFlash: (String) -> Unit = {}) {
         }
     }
 
+    // insets 清零理由同 SettingsPage（壳级已消费，防双份留白）。
     Scaffold(
-        topBar = { TopAppBar(title = { Text("更新") }) },
-    ) { inner ->
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            ) { inner ->
         LazyColumn(
             Modifier
                 .padding(inner)

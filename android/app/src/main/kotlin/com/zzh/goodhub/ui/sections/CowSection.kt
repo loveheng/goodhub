@@ -98,6 +98,8 @@ fun CowSection(
                 error = null
             } catch (e: Exception) {
                 error = "覆写库读取失败：$e"
+            } finally {
+                loaded = true
             }
         }
     }
@@ -127,6 +129,8 @@ fun CowSection(
                 error = null
             } catch (e: Exception) {
                 error = "覆写库读取失败：$e"
+            } finally {
+                loaded = true
             }
         }
     }

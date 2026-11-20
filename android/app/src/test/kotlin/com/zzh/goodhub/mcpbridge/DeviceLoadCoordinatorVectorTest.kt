@@ -74,4 +74,20 @@ class DeviceLoadCoordinatorVectorTest {
         val r = DeviceLoadCoordinator.coordinateDeviceLoad(cap, foreground = true, cloudForbidden = false, hasCloud = false, pendingLoadMarker = marker)
         assertTrue((r as DeviceLoadCoordinator.Result.Deferred).exception.contains("可稍后重试"))
     }
+
+    // —— pendingLoad 暂存标记新鲜判据（余项接线批，Dart OnDevicePendingLoad.remaining 镜像）——
+
+    @Test
+    fun pendingLoadFreshnessSemantics() {
+        val now = 1_000_000_000L
+        // 无标记 = 无待办。
+        assertEquals(false, DeviceLoadCoordinator.isPendingLoadFresh(null, now))
+        // 新鲜：刚打的标记。
+        assertEquals(true, DeviceLoadCoordinator.isPendingLoadFresh(now - 1_000L, now))
+        // TTL 边界：TTL-1ms 新鲜 / TTL 整点过期。
+        assertEquals(true, DeviceLoadCoordinator.isPendingLoadFresh(now - DeviceLoadCoordinator.PENDING_LOAD_TTL_MS + 1, now))
+        assertEquals(false, DeviceLoadCoordinator.isPendingLoadFresh(now - DeviceLoadCoordinator.PENDING_LOAD_TTL_MS, now))
+        // 长期陈旧标记 = 过期丢弃。
+        assertEquals(false, DeviceLoadCoordinator.isPendingLoadFresh(now - 3L * 24 * 60 * 60 * 1000, now))
+    }
 }

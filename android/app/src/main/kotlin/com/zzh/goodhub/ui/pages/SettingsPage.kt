@@ -1,5 +1,6 @@
 package com.zzh.goodhub.ui.pages
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,22 +50,41 @@ import com.zzh.goodhub.ui.theme.AppThemeController
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsPage(onFlash: (String) -> Unit) {
+fun SettingsPage(
+    onFlash: (String) -> Unit,
+    onOpenUpdate: () -> Unit = {},
+    /** Skill 覆写库真数据源（保真B｜1c：null = 诚实降级态）。 */
+    cowSource: com.zzh.goodhub.ui.sections.CowOverridesUiSource? = null,
+    /** 全局 Prompt 库真数据源（保真B｜1c：null = 诚实降级态）。 */
+    userPromptsSource: com.zzh.goodhub.ui.sections.UserPromptsUiSource? = null,
+    /** 端侧配置真数据源（引擎接线批：null = OnDeviceConfig 段诚实降级态）。 */
+    onDeviceConfigSource: com.zzh.goodhub.ui.sections.OnDeviceConfigUiSource? = null,
+    /** PC 网关段控制源（网关D：null = 网关段诚实降级态）。 */
+    gatewaySource: com.zzh.goodhub.ui.sections.GatewayControlSource? = null,
+) {
     val context = LocalContext.current
     var secureCheckFailed by remember { mutableStateOf(false) }
     var legacyDataLost by remember { mutableStateOf(false) }
 
-    // 安全存储升级健康检查（独立初始化：失败按「未知」展示并给重试——
-    // 不再静默按正常，避免用户在假健康态下录入密钥）。
+    // 安全存储升级健康检查（保真B｜1c 真实现：探针键写读删三步校验；
+    // 失败按「未知」展示并给重试——不再静默按正常，避免假健康态录入密钥）。
     LaunchedEffect(Unit) {
-        // Kotlin 侧健康检查件对位（secure_storage_upgrade.dart）：
-        // 生产装配经页面壳注入位接入；检查失败按未知展示（DEGRADE 口径）。
-        secureCheckFailed = false
+        val ok = runCatching {
+            val sp = context.getSharedPreferences("goodhub_byok_secure", android.content.Context.MODE_PRIVATE)
+            sp.edit().putString("__health_probe__", "1").commit()
+            val readBack = sp.getString("__health_probe__", null) == "1"
+            sp.edit().remove("__health_probe__").commit()
+            if (!readBack) error("安全存储读写校验失败")
+            true
+        }.getOrDefault(false)
+        secureCheckFailed = !ok
     }
 
+    // 壳级 Scaffold 已消费系统栏 insets（含顶栏）——页内无 topBar 的 Scaffold
+    // 默认再应用一次 contentWindowInsets（systemBars）会双份留白，显式清零。
     Scaffold(
-        topBar = { TopAppBar(title = { Text("设置") }) },
-    ) { inner ->
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            ) { inner ->
         // ux-hardening P0-3：面板初始化失败不再打死整页——各面板自持错误态
         //（Rose + 重试），此处恒渲染完整面板列表。
         Column(
@@ -90,24 +110,24 @@ fun SettingsPage(onFlash: (String) -> Unit) {
             AppearanceSection()
             Spacer(Modifier.height(12.dp))
             // 端侧模型配置（配置归设置——启用偏好/增配运行库/电池白名单）。
-            OnDeviceConfigSection(onFlash = onFlash, source = null)
+            OnDeviceConfigSection(onFlash = onFlash, source = onDeviceConfigSource)
             Spacer(Modifier.height(12.dp))
             // AI 能力输出（ai-capability-export M-D 用户主权面）。
             AiCapabilitySection(onFlash = onFlash)
             Spacer(Modifier.height(12.dp))
             // PC 远程网关（连接配置归设置）。
-            GatewaySection(onFlash = onFlash, source = null)
+            GatewaySection(onFlash = onFlash, source = gatewaySource)
             Spacer(Modifier.height(12.dp))
             // Skill 覆写（CoW 编辑面）。
-            CowSection(source = null, onFlash = onFlash)
+            CowSection(source = cowSource, onFlash = onFlash)
             Spacer(Modifier.height(12.dp))
             // 全局 Prompt（user 来源管理面）。
-            UserPromptsSection(source = null, onFlash = onFlash)
+            UserPromptsSection(source = userPromptsSource, onFlash = onFlash)
             Spacer(Modifier.height(12.dp))
             CrossSourceSection()
             Spacer(Modifier.height(12.dp))
             AboutSection(
-                onOpenUpdate = { /* UpdatePage 导航归装配壳（Navigator 栈） */ },
+                onOpenUpdate = onOpenUpdate,
                 onOpenLogViewer = { /* debug 联调导航归装配壳 */ },
                 onOpenGatewayDebug = { /* debug 联调导航归装配壳 */ },
             )

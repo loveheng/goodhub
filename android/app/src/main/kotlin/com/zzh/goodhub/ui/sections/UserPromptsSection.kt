@@ -117,6 +117,8 @@ fun UserPromptsSection(source: UserPromptsUiSource?, onFlash: (String) -> Unit) 
                 error = null
             } catch (e: Exception) {
                 error = "全局 Prompt 库读取失败：$e"
+            } finally {
+                loaded = true
             }
         }
     }
@@ -132,6 +134,8 @@ fun UserPromptsSection(source: UserPromptsUiSource?, onFlash: (String) -> Unit) 
                 error = null
             } catch (e: Exception) {
                 error = "全局 Prompt 库读取失败：$e"
+            } finally {
+                loaded = true
             }
         }
     }

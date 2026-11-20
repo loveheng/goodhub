@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -299,11 +300,18 @@ fun DualTrackStream(
 ) {
     val t = LocalConsoleTokens.current
     if (entries.isEmpty() && emptyHint.isNotEmpty()) {
-        // C5：空态提示同限宽（560）居中 + 示例任务 chip（点击即填输入框）。
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // C5：空态提示同限宽（560）**垂直居中**（保真 UI 债：原版空态居中于轨道区，
+        // 非顶部贴排）+ 示例任务 chip（点击即填输入框）。
+        androidx.compose.foundation.layout.Box(
+            modifier
+                .fillMaxWidth()
+                .fillMaxSize(),
+            contentAlignment = Alignment.Center,
         ) {
+            Column(
+                Modifier.padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
             Text(
                 text = emptyHint,
                 style = TextStyle(color = t.terminalMuted, fontSize = Fsz.body),
@@ -323,6 +331,7 @@ fun DualTrackStream(
                     )
                 }
             }
+        }
         }
         return
     }

@@ -426,6 +426,15 @@ class ChatSessionServiceKt(supportPath: String) {
 
     val session: ConversationSession get() = session_
 
+    /** 当前会话 id（Archive 内核读；null = 无懒建会话）。 */
+    val currentId: String? get() = archive.currentId
+
+    /** 当前会话标题（懒建时兜底采纳）。 */
+    val currentTitle: String get() = archive.currentTitle
+
+    /** 会话懒建（首个任务起落盘；保真A｜1 接线面）。 */
+    fun ensureCurrent(prompt: String) = archive.ensureCurrent(prompt)
+
     /** 初始化：建 Archive 内核 + 恢复配额 + 列会话（配额损坏按重置口径）。 */
     fun init(): ConversationSession {
         archive.loadQuota()?.let { hits ->

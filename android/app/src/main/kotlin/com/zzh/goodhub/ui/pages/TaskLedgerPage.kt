@@ -1,5 +1,6 @@
 package com.zzh.goodhub.ui.pages
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -22,9 +23,10 @@ import com.zzh.goodhub.ui.sections.TaskLedgerUiSource
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskLedgerPage(ledger: TaskLedgerUiSource?) {
+    // insets 清零理由同 SettingsPage（壳级已消费，防双份留白）。
     Scaffold(
-        topBar = { TopAppBar(title = { Text("任务对账") }) },
-    ) { inner ->
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            ) { inner ->
         Column(Modifier.padding(inner)) {
             TaskLedgerSection(ledger = ledger)
         }

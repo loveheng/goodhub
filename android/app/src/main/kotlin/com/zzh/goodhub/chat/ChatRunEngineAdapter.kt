@@ -78,6 +78,7 @@ class ChatRunEngineAdapter(
         val stream = engineFace.send(CloudChatRequest(messages = transcript.toList(), tools = tools))
         var textBuffer = StringBuilder()
         var toolCallsAggregated = false
+        var done: CloudDone? = null
         for (e in stream) {
             when (e) {
                 is CloudTextDelta -> {
@@ -97,14 +98,22 @@ class ChatRunEngineAdapter(
                         call.argumentsJson.clear() // 首帧修正占位
                     }
                     call.argumentsJson.append(e.argumentsDelta)
-                    events.add(EngineEvent.ToolCallFrame(call.id, call.name))
                 }
-                is CloudDone -> events.add(
-                    EngineEvent.Done(
-                        reason = if (e.finishReason == goodhub.core.cloud.CloudFinishReason.toolCalls) "toolCalls" else "stop",
-                    ),
-                )
+                is CloudDone -> done = e
             }
+        }
+        // 聚合结算 flush（架构债 #29 补线）：每调用恰一帧 + 全量 argumentsJson——
+        // ToolCallFrame 是 Loop 的执行触发器，分片逐 delta 发帧会导致重复执行；
+        // 入参聚合在适配层收口（Dart accumulator 语义对位）。
+        for (c in pendingToolCalls) {
+            events.add(EngineEvent.ToolCallFrame(c.id, c.name, c.argumentsJson.toString()))
+        }
+        done?.let {
+            events.add(
+                EngineEvent.Done(
+                    reason = if (it.finishReason == goodhub.core.cloud.CloudFinishReason.toolCalls) "toolCalls" else "stop",
+                ),
+            )
         }
         // 纯文本轮：文本入 transcript（Assistant 结算消息）。
         if (!toolCallsAggregated && textBuffer.isNotEmpty()) {

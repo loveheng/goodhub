@@ -1,6 +1,7 @@
 package com.zzh.goodhub.ui.pages
 
 import android.content.Context
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -22,14 +23,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zzh.goodhub.ui.sections.ByokSection
 import com.zzh.goodhub.ui.sections.LocalPluginsSection
 import com.zzh.goodhub.ui.sections.NodesSection
 import com.zzh.goodhub.ui.sections.OnDeviceModelSection
 import com.zzh.goodhub.ui.sections.ResourceCenterSection
+import com.zzh.goodhub.ui.sections.ResourceStoreUiSource
 import goodhub.core.tokens.Fsz
 import goodhub.core.tokens.LocalConsoleTokens
+import java.io.File
 import kotlinx.coroutines.launch
 
 /**
@@ -51,12 +55,34 @@ private const val K_DEFAULT_PRIVATE_SERVER = "default.private.server"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ResourceCenterPage(onFlash: (String) -> Unit) {
+fun ResourceCenterPage(
+    onFlash: (String) -> Unit,
+    resourceSource: ResourceStoreUiSource? = null,
+    /** 端侧模型段真数据源（余项接线批：null = 诚实降级态）。 */
+    onDeviceModelsSource: com.zzh.goodhub.ui.sections.OnDeviceModelUiSource? = null,
+) {
     val t = LocalConsoleTokens.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
     var defaultPrivateId by remember { mutableStateOf("") }
+
+    // —— 系统文件选择器（保真B｜1b：GetContent → 拷贝 imports 缓存 → 桥 import；
+    // 无 activity-compose 依赖 → ActivityResultRegistry 手工注册）——
+    val pickDeferred = remember { java.util.concurrent.atomic.AtomicReference<kotlinx.coroutines.CompletableDeferred<String?>?>(null) }
+    val activity = context as androidx.activity.ComponentActivity
+    val onPicked = androidx.compose.runtime.rememberUpdatedState<(android.net.Uri?) -> Unit> { uri ->
+        pickDeferred.get()?.complete(uri?.let { copyToImportCache(context, it) })
+    }
+    val importLauncher = remember(activity) {
+        activity.activityResultRegistry.register(
+            "resource-import-picker",
+            androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+        ) { uri -> onPicked.value(uri) }
+    }
+    androidx.compose.runtime.DisposableEffect(activity) {
+        onDispose { importLauncher.unregister() }
+    }
 
     LaunchedEffect(Unit) {
         // 默认私有服务 id（读写单源 = default_private_server 同键，跨段一致）。
@@ -88,9 +114,10 @@ fun ResourceCenterPage(onFlash: (String) -> Unit) {
         }
     }
 
+    // insets 清零理由同 SettingsPage（壳级已消费，防双份留白）。
     Scaffold(
-        topBar = { TopAppBar(title = { Text("资源中心") }) },
-    ) { inner ->
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            ) { inner ->
         Column(Modifier.padding(inner)) {
             // ui-design §3.4：选中 = l2Accent 文字 + accent 下划线；标签遥测轨
             // 字号（compact，窄栏不挤）。
@@ -102,6 +129,8 @@ fun ResourceCenterPage(onFlash: (String) -> Unit) {
                         text = {
                             Text(
                                 text = label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 style = TextStyle(
                                     fontSize = Fsz.telemetry,
                                     color = if (tab == i) t.l2Accent else t.terminalMuted,
@@ -114,12 +143,18 @@ fun ResourceCenterPage(onFlash: (String) -> Unit) {
             Column(Modifier.padding(12.dp)) {
                 when (tab) {
                     0 -> ResourceCenterSection(
-                        source = null,
-                        filePicker = { null },
-                        externalOpener = { },
+                        source = resourceSource,
+                        filePicker = {
+                            // 保真B｜1b：真系统选择器（GetContent → imports 缓存拷贝 → 桥导入）。
+                            val deferred = kotlinx.coroutines.CompletableDeferred<String?>()
+                            pickDeferred.set(deferred)
+                            importLauncher.launch("*/*")
+                            deferred.await()
+                        },
+                        externalOpener = { path -> openExportedFile(context, path) },
                         onFlash = onFlash,
                     )
-                    1 -> OnDeviceModelSection(source = null, onFlash = onFlash)
+                    1 -> OnDeviceModelSection(source = onDeviceModelsSource, onFlash = onFlash)
                     2 -> ByokSection(source = null, onFlash = onFlash)
                     else -> Column {
                         NodesSection(
@@ -142,3 +177,33 @@ fun ResourceCenterPage(onFlash: (String) -> Unit) {
         }
     }
 }
+
+/** GetContent Uri → imports 缓存文件（保真B｜1b：桥 import 吃文件路径面）。 */
+private fun copyToImportCache(context: Context, uri: android.net.Uri): String? = runCatching {
+    val dir = File(context.cacheDir, "imports").apply { mkdirs() }
+    val name = (uri.lastPathSegment ?: "import-${System.currentTimeMillis()}").takeLast(80)
+    val f = File(dir, "${System.currentTimeMillis()}-${name.sanitizeImportName()}")
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        f.outputStream().use { input.copyTo(it) }
+    } ?: return null
+    f.absolutePath
+}.getOrNull()
+
+/** 导出副本系统打开（RC6：FileProvider content:// + ACTION_VIEW）。 */
+private fun openExportedFile(context: Context, path: String) {
+    runCatching {
+        val f = File(path)
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context, "${context.packageName}.fileprovider", f,
+        )
+        val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(uri, mime)
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }.onFailure {
+        android.widget.Toast.makeText(context, "无可打开此类型的应用", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun String.sanitizeImportName(): String = replace(Regex("[\\\\/:*?\"<>|\\s]"), "_")

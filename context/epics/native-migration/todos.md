@@ -96,7 +96,7 @@ epic: native-migration
 - [x] [2026-11-19] (施工) 聊天批｜5 会话面：ConversationDrawer 对位（349 行，会话列表源注入位）+ conversation_archive/chat_session_service Kotlin 桥 (src: ai)
 - [x] [2026-11-19] (施工) 聊天批｜6 编排桥：chat_run_orchestrator/chat_gate_delegates Kotlin 对位（AgentLoop/McpRuntime 装配接线；ChatPageUiSource 注入位已立）(src: ai)
 - [x] [2026-11-19] (施工) 聊天批｜7 ChatPage 对位（2069 行：聊天流+输入区+状态切片+确认卡触发链）+ GoodhubShell 主页换装 (src: ai)
-- [ ] [2026-11-19] (验证) 聊天批｜8 批次回归：compileDebugKotlin + arch-guard + 真机聊天一轮（端侧+云路）(src: ai)
+- [x] [2026-11-19] (验证) 聊天批｜8 批次回归：compileDebugKotlin + arch-guard + 真机聊天一轮（端侧+云路）——由 P5｜3 真机完整聊天轮 + C｜2 终验覆盖，核销 (src: ai)
 
 ## 聊天批真机验收挂账（2026-11-20）
 - (风险) GoodhubShell 与 ChatPage 双层 TopAppBar 嵌套同屏（shell 顶栏 + chat 顶栏）——装配壳导航编排 UI 调优批收口
@@ -106,16 +106,50 @@ epic: native-migration
 
 > 前提对账（2026-11-20）：:core 9565 行 + 原生 ui/ 11806 行已就位；编排/会话/记忆核心 **7 件无 Kotlin 对位**（MemoryKernel/MemoryGovernor/ContextGovernor/ConversationArchive/ChatSessionService/ChatSendUseCase/HybridInference；ToolRouter/MemoryStoreBridge/SkillSync 已有）——物理删除前提未满足，先补齐再删 Dart。
 
-- [ ] [2026-11-20] (环境) P5｜0 备份归档：Dart 面归档 tag（pre-p5-dart-archive）打点 + 归档说明（删除可回溯，物理删除不可逆前置闸）(src: ai)
+- [x] [2026-11-20] (环境) P5｜0 备份归档：Dart 面归档 tag（pre-p5-dart-archive）打点 + 归档说明（删除可回溯，物理删除不可逆前置闸）——核实 tag 已在（→943b9c8 含 lib/ 39+61 文件），本轮补账核销 (once) (src: ai)
 - [x] [2026-11-20] (施工) P5｜1 编排桥全量面：chat_send_use_case + chat_run_orchestrator（记忆内核接线/冷热分层/系统前缀/slot 写回）+ ChatSessionService/ConversationArchive Kotlin 桥（会话持久化）——物理删除的硬前提 (src: ai)
 - [x] [2026-11-20] (施工) P5｜2 记忆族桥：MemoryKernel/MemoryGovernor/ContextGovernor + WorkspaceStreamFilter Kotlin 对位（D8 三层作用域 + §6 冷热分层语义随迁）(src: ai)
 - [x] [2026-11-20] (施工) P5｜3 混合推理接线：HybridInference 对位 + ChatPageUiSource 真实引擎装配（替换 ChatRunBridge 骨架）+ 真机完整聊天轮（云路+端路）(src: ai)
 - [x] [2026-11-20] (施工) P5｜4 构建链 Gradle-only：settings.gradle/构建脚本去 Flutter 化（探底完成：纠缠面四面=settings flutter_tools includeBuild+plugin-loader / app build.gradle flutter 插件+五处版本引用 / MainActivity FlutterActivity 宿主+调试桥 / manifest flutterEmbedding；摘除序 ①→②→④→③ 宿主类最后摘——依赖 P5｜1-3 原生主路径接通）(src: ai)
-- [ ] [2026-11-20] (施工) P5｜5 Dart 物理删除：lib/ + test/ + pubspec（归档 tag 后执行；删除后 Gradle-only 全量构建+真机回归）(src: ai)
+- [x] [2026-11-20] (施工) P5｜5 Dart 物理删除：lib/ + test/ + pubspec（归档 tag 后执行；删除后 Gradle-only 全量构建+真机回归）——已提交 4fd59db（P5 退役段），本轮补账核销 (once) (src: ai)
 - [x] [2026-11-20] (施工) P5｜6 双轨切流 + dogfood 隔离：启动位切 NativeShellActivity（LAUNCHER 接管）+ Flutter 宿主退役（MainActivity 删除）+ debug overlay 放开外部启动（release 不合并）(src: ai)
 - [x] [2026-11-20] (验证) P5｜7 Release 真机验收：构建/安装/聊天全轮/回归（G2 同款四判据复用）(src: ai)
+
+## 余项四件接线批（2026-11-20，C｜2 终验登记项清零）
+
+- [x] [2026-11-20] (施工) 余项｜1 RC 端侧模型段 source：OnDeviceModelUiSourceBridge（ModelRegistry 身份单源 + 选择/历史策略 ondevice prefs 键域 ondevice.historyPolicy.* + :engine 票据注入）+ HistoryPolicyIds.isValid 白名单 + GoodhubShell/ResourceCenterPage 三层透传——Tab1 诚实空态消除；OnDeviceModelUiSourceBridgeTest 6 例全绿 (once) (src: ai)
+- [x] [2026-11-20] (施工) 余项｜2 DispatchProfile 查表：DispatchProfile.kt Kotlin 对位（routeTarget §6 四分支/指纹漂移整体失效/fromJson 容错/routeBlockedFor 单源）+ HybridEngineFace profileExcludedProbe 注入（双坏切云 + 端腿兜底禁用）+ 生产装配读 .admission.json×Build.FINGERPRINT；**语义发现**：无画像误拦 bug（read()?.routeTarget()==null 与 null==null 混淆）测试先拦已修；DispatchProfileTest 9 例全绿 (once) (src: ai)
+- [x] [2026-11-20] (施工) 余项｜3 abort→cancelActive 链：ChatRunExecutorFactory.cloudDirect onAbort 钩子（abort 联动 :engine 取消，防孤儿生成空跑）+ NativeShellActivity 装配 { deviceFace.cancelActive() }；ChatRunExecutorFactoryAbortTest 2 例全绿 (once) (src: ai)
+- [x] [2026-11-20] (施工) 余项｜4 pendingLoad 预热：DeviceLoadCoordinator PENDING_LOAD_KEY/TTL 30min/isPendingLoadFresh（Dart OnDevicePendingLoad 镜像）+ NativeShellActivity onStart 预热消费（清标记+通告+后台 enable 幂等冷装载）；DeviceLoadCoordinatorVectorTest pending 判据用例全绿 (once) (src: ai)
+- [x] [2026-11-20] (验证) 余项批回归：测试面 20 例新增全绿 + 全量 :app 372+:core 绿 + arch-guard 三 K=0 (once) (src: ai)
 
 ## G2 清零转办（2026-11-19，UNCERTAIN → (风险)）
 - (风险) ref-store TTL 内 spilled 文件丢失按查无处理（lib/coordinator/ref_store.dart + :core RefStoreCore.kt 镜像）——高频复现再评估重建通道
 - (风险) geniex 管线 create 阶段不可取消，中止无效时进程仍可能被 SIGKILL（EngineService.startLoadMemMonitor）——以 availMem 日志证据链定装载存活阈值
 - (风险) LiteRT-LM enableResponseFormat/ConversationConfig.responseFormat SDK 语义未在 :engine 换线后真机实证（LiteRtLmRunner）——真机批次复验，解码失败显式归因
+
+## 功能对拍台账与补齐批次（2026-11-20 ::auto 立项）
+
+> 盘点结论：骨架在、装配层缺——五页四页空注入位，聊天云路主链是唯一全通数据链；12+ section UiSource 适配器全缺（底层桥质量在，缺 UI↔桥装配层）。批序 A→C→B→D（::auto 默认，先保主路径观感再补周边）。
+
+- [x] [2026-11-20] (施工) 保真A｜1 会话生命周期接线：ChatSessionServiceKt 生产实例化（filesDir）+ ChatRunBridge 四方法（new/load/delete/rename，含快照轨道解码恢复+草稿随切随存）+ 抽屉真列表 + send 起步 ensureCurrent 懒建；**语义修复：Run 收尾 persistIfAny 原被 `deps != null` 误闸（生产从未落盘——抽屉恒空根因之一）拆出独立闸**；ChatPageUiSource 扩会话生命周期契约（默认空实现保旧装配）；测试 ChatRunBridgeSessionLifecycleTest 7 例全绿（懒建/新建落盘草稿/恢复解码往返/删当前回懒建/删他者不动当前/重命名同步/服务缺席降级）；RouterView 真装配拆入接线B（需 MountAssembler 面）(once) (src: ai)
+- [x] [2026-11-20] (施工) 保真A｜2 composer 全量换装 + 面板接线：ChatPage 弃 ChatComposerBar 换全功能 ChatComposer（死代码清除）+ ModelPickerSheet 挂载（云端引擎=BYOK profile 真清单，选中即 setPreferredProfileId 落盘，engineFace 改每 Run 动态读 preferred——模型切换真生效）+ SessionContextSheet 挂载（挂载菜单/资源中心入口接通；端点清单诚实空态随 RouterView 装配批进真数据）+ StuckWatcher 实例化（Started 起/Progress 重置/finally 停，onStuck 入安全侧通告）+ 本轮记录面板（事实单槽+记忆注入真数据）；preferOnDevice 持久化（NATIVE_PREFS 键域与 Dart 隔离）；ChatPageUiSource 扩模型面板契约（默认 null 诚实降级）(once) (src: ai)
+- [x] [2026-11-20] (施工) 保真A｜3 轨道正式化 + 抽屉钮：ChatPage 弃简化 LazyColumn 换 DualTrackStream 正式件（卡族五件 Confirmation/Breaker/Fence/TaskPlan/TrustPlugin 经其内部分发自动上钩，去文字占位；空态示例 chip 内建）+ ModalNavigationShell openDrawer 回调（AppBar 抽屉钮接通）+ EmptyChatHint 死代码清除；ChatPage.TrackEntryView 零调用方登记 C 批清理项；真机目检待用户（验收轮装包完成，桥交互授权超时未截屏——按新规约真机只留验收位）(once) (src: ai)
+- [x] [2026-11-20] (施工) 保真C｜1 主题保真：NativeShellActivity 弃一次性 remember 改 AppThemeController.init（缺省 dark 对齐原版，无偏好不回写）+ GoodhubTheme 读 controller.current 运行时 observe（设置段切换即时生效免重启）+ 顶栏导航图标改汉堡（原版 ☰ 语义；壳级顶栏经查已收口——主页不渲染壳级顶栏）；AppThemeControllerTest 3 例 Robolectric 全绿（init 不回写/set 落盘+同值跳过/读写往返）(once) (src: ai)
+- [x] [2026-11-20] (验证) 保真C｜2 复验轮（账本件落位后）：task_ledger 掩码后结构差 3.84% ≈达标（记账链真机实锤 query_memory→host JSONL 落盘）；drawer/memory/rc/settings 差异全部持平=无结构性回归；chat 16.92% 内容态（轨道有真实 Run），剩余保真三项登记 UI 债（空态垂直居中/composer 底带/药丸文案语义）；帧归档 baselines/c2-current-r2/ + REPORT.md 复验节；三次复验点=设置四段余项落位后 (once) (src: ai)
+- [x] [2026-11-20] (施工) UI 债小批：四项全落——①DualTrackStream 空态垂直居中 ②composer 底带移除（透传页面底色）③药丸文案「自动（云端 · <model>）」（原版截断行为同款）④抽屉 82% 宽露右侧聊天；chat 空态全幅差异 16.92%→9.83%（同态对比）；真机目检全到位；帧归档 c2-current-r2/*after_uidebt* (once) (src: ai)
+- [x] [2026-11-20] (施工) 接线B｜1a 记忆板真数据链（首件）：MemoryStoreBridge 增条目操作面（updateEntry/deleteEntry/purgeUserScope/exportAll/listOps JSONL 解析）+ MemoryStoreUiSourceBridge 适配器（纯映射）+ MemoryBoardPage 接通（loaded 收口/导出真剪贴板 FC1/粉碎二次确认弹卡+反馈/编辑弹卡/删除直通/装配缺席诚实降级）+ GoodhubShell/NativeShellActivity memorySource 透传；MemoryStoreBridgeEntryOpsTest 7 例全绿（重写路由隔离/缺席拒绝/幂等删/双文件粉碎 srv 保留/导出锚点/JSONL 损坏行跳过/适配器映射）(once) (src: ai)
+- [x] [2026-11-20] (施工) 接线B｜1b 资源中心真数据链：ResourceStoreBridge 增 exportTo + ResourceStoreUiSourceBridge 适配器（exports 命名契约 + 孤儿对账）+ ResourceCenterPage 真系统选择器（GetContent→imports 缓存拷贝→桥导入；ActivityResultRegistry 手工注册规避 activity-compose 缺依赖）+ 导出 ACTION_VIEW 真打开（FileProvider：manifest + file_paths）+ 壳层 resourceSource 透传；ResourceStoreUiSourceBridgeTest 5 例全绿 (once) (src: ai)
+- [x] [2026-11-20] (施工) 接线B｜1c 更新链 + 健康检查：UpdateServiceUiSourceBridge 适配器（check 包身份校验继承/下载落 imports/installApk FileProvider/版本面 PackageManager 实时读/未知源授权跳转）+ 壳层 updateSource 透传 + About 检查更新导航接通 + 安全存储健康检查真实现（探针键三步校验）；裁决面：网关段归网关D（#29/1）、OnDeviceConfig/Cow/UserPrompts 归编排与引擎接线批；UpdateServiceUiSourceBridgeTest 3 例全绿 (once) (src: ai)
+- [x] [2026-11-20] (施工) 接线B｜1d 账本件：TaskLedgerStore（JSONL/损坏行跳过/clear）+ ChatRunBridge LoopToolCallFinished 记账挂钩（serverId 归因 parsePrefixedToolName 双下划线前缀，宿主归 host）+ TaskLedgerUiSourceBridge 适配器（最新在上）+ 壳层双消费装配；「未启用」降级态消除；TaskLedgerStoreTest 4 例全绿（往返+损坏行/清空/挂钩归因/适配映射）(once) (src: ai)
+- [x] [2026-11-20] (施工) 引擎批 OnDeviceConfig：OnDeviceConfigUiSourceBridge（GenieXInstaller/LiteRtLmNpuInstaller 双安装器真面 + uninstallGeniex + 驻留三档 UI↔Strategy 映射 prefs + 门控/夜间批 + 电池白名单 PowerManager 真查真跳转）+ SettingsPage 三层接线；Bundle 管线余项（KEY_RESIDENCY_STRATEGY initEngine 注入）归引擎客户端接线批；OnDeviceConfigUiSourceBridgeTest 4 例全绿（@Config(sdk=[33]) 修 SOC 字段）；C｜2 三轮 settings 69.25%（真机目检段面全真实数据：GenieX 65MB/LiteRT 21MB/卸载/镜像/白名单/夜间批全真）(once) (src: ai)
+- [x] [2026-11-20] (施工) 网关D 服务面件：GatewayServer（:8766 Streamable HTTP——Bearer 鉴权含免鉴权逃生口/tools/call 走 Guarded 链复用 PC 路恒全屏呼叫/出站 PiiFence.redactSync fail-closed/ops 审计 server=pc-gateway/401 WWW-Authenticate）+ GatewayControlSourceBridge（Token 沙盒 prefs F11 收口换 Keystore/LAN 枚举/FGS+服务面启停双件/电池白名单）+ SettingsPage GatewaySection 接线（空转态消除）+ 三层透传；GatewayServerTest 5 例全绿（全链 PII 出站+审计/401 零触达/错误码/异常审计/stop 幂等端口释放）(once) (src: ai)
+- [x] [2026-11-20] (验证) 网关D 真机验收全绿：起服（FGS+服务面双件，运行态 LAN 地址真枚举）→ Token 自动生成落盘 → PC curl tools/call query_memory（Bearer）→ **PII 出站遮蔽实锤（13800138002 不出网，[手机N] 占位符）** → 错 Token/无 Token 双 401 → ops.log pc-gateway ok:true → 停服端口释放；验收注记：L2-via-gateway 未单独 e2e（与聊天链共用 AppGateDelegate+GuardedChain，全屏路已于 #29 验收）；验收坑备案（桥不见 Dialog 窗/发送键形变/滚动锚漂移）(once) (src: ai)
+- [x] [2026-11-20] (施工) 引擎客户端接线批（Bundle 管线）：EngineClient（bind 生命周期全实证修复随迁=applicationContext/幂等判据活引擎/连接缓存复用/**BIND_ABOVE_CLIENT 真机实证禁加**/unbind 同上下文清引用）+ initEngine Bundle 组装单源 residencyInitConfig（KEY_RESIDENCY_STRATEGY↔ondevice.residency prefs）+ AIDL 控制面接缝 EngineControlFace（JVM 可测）+ DataPlaneFrameReader 纯 Kotlin 读端（TLV 解码，替代 libgdw+Dart port 旧管线）+ EngineDeviceFace（DeviceEngineFace+EnableCapable 生产实现：epoch 分码/有界重试/EOS 收流/装载轮询）+ ModelRegistry（磁盘注册表+选择 prefs，Dart 对位）+ HybridEngineFace（探针→判定→冷装载→双腿分派+deviceToolFaceAllow 白名单）+ 生产装配（NativeShellActivity hybrid engineFace+模型面板真清单+选择落盘+切档重放钩子）+ 事件回调挂摘；OnDeviceConfigUiSourceBridge 增 onResidencyChanged(once) (src: ai)
+- [x] [2026-11-20] (测试) 引擎客户端接线批测试面：DataPlaneFrameReaderTest 10 例（帧重组/分片/EOS/魔数 fail-fast/超限防御）+ EngineClientResidencyConfigTest 7 例（Bundle 组装单源/重放回填/序数锚钉）+ EngineDeviceFaceTest 13 例（不可用沿/拒绝分码/收流/冷装载）+ HybridEngineFaceTest 12 例（白名单/路由分派/双腿互兜底/冷装载三态）+ ModelRegistryTest 9 例——全绿；全量回归 :app 353+:core 绿 + arch-guard 三 K=0 (once) (src: ai)
+- [x] [2026-11-20] (验证) C｜2 终验（第四轮，帧归档 c2-final/）：chat 9.73% 同态持平达标/drawer 15.88%（二轮 28.94% 收敛：宽度债修+内容态）/memory 4.32%+rc 3.29% 持平达标/task_ledger 掩码后 1.12%（优于二轮 3.84%）/settings 69.25% 持平（内容态全真实数据）——**无结构性回归，终验判定达标**；真机证据链=Bundle 管线三点实锤（bind→:engine spawn→initEngine→FGS）+ [ROUTE] ALLOW 落 logcat + 云路 Run 全绿（hybrid 装配无回归）；REPORT.md 终验轮节；余项四件登记（RC 端侧模型段 source/DispatchProfile 查表/abort→cancelActive 链/pendingLoad 预热）(once) (src: ai)
+- [x] [2026-11-20] (施工) 网关D｜1 PC 网关服务面原生化批次（:8766 Streamable HTTP/tools/call 入口/GatewayControlSource 生产实现/Bearer 鉴权 + PII 出站过滤 + ops.log 审计段）——已由「网关D 服务面件」批落地 + 真机验收全绿（PII 遮蔽/双 401/审计/端口释放），行面核销 (src: ai)
+- [x] [2026-11-20] (测试) debug-bridge 全端口适配批测试面收口：编译错双修（ActionInvocation import 落 capabilities 包/safeProbe 可空签名）+ 测试 35 例新增全绿（DebugNavGraphValidateTest 10/DebugFactsConditionsTest 8/ShellNavBusTest 9/DebugTokenStoreTest 8）；全量 :app 406+:core 绿 + arch-guard-kotlin 三K=0 + 双变体编译通过 (once) (src: ai)
+
+## [已决][#29/1] PC 网关服务面原生化（2026-11-20 ::auto 按默认建议结算 ✅）
+- 裁决：单独立项「网关D」批次收编（网关D｜1），不入 native-migration 收口签字；涉及 HTTP 服务端栈选型 + 全屏呼叫路真实消费 + PII 出站契约。

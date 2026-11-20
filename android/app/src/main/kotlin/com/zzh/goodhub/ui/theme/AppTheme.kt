@@ -52,8 +52,14 @@ object AppThemeController {
     /** 当前主题（App 根启动期以持久值覆盖；非 late 默认 = 亮色）。 */
     val current: AppTheme get() = _current.value
 
-    /** Compose 观测口。 */
+    /** Compose 观测口（保真C｜1：App 根经此 observe，切换免重启）。 */
     val state: androidx.compose.runtime.State<AppTheme> get() = _current
+
+    /** 启动装配（保真C｜1）：以持久值覆盖默认（缺省由调用面给——原版缺省=暗色）；
+     *  仅改内存态不回写（无偏好时保持「未设置」语义）。 */
+    fun init(initial: AppTheme) {
+        _current.value = initial
+    }
 
     /** 切换主题：值相同则跳过（免空写 + 免无谓重建），否则更新并持久化。 */
     fun set(context: Context, next: AppTheme) {
@@ -73,6 +79,9 @@ private const val SEED_WARM = 0xFF78716C
 private const val SURFACE_DARK = 0xFF09090B
 private const val SURFACE_WARM = 0xFFFBF7F1
 private const val SURFACE_LIGHT = 0xFFF8FAFC
+// surfaceContainerLowest：暗 = 纯底色；亮/暖 = 纯白（对位旧 app_theme.dart surfaceLowest）。
+private const val SURFACE_LOWEST_DARK = 0xFF09090B
+private const val SURFACE_LOWEST_LIGHT = 0xFFFFFFFF
 private const val SURFACE_LOW_DARK = 0xFF18181B
 private const val SURFACE_LOW_WARM = 0xFFF5EFE6
 private const val SURFACE_LOW_LIGHT = 0xFFF1F5F9
@@ -92,6 +101,7 @@ private const val OUTLINE_LIGHT = 0xFFCBD5E1
 private fun scheme(
     dark: Boolean,
     surface: Long,
+    surfaceLowest: Long,
     surfaceLow: Long,
     surfaceHigh: Long,
     onSurface: Long,
@@ -105,7 +115,15 @@ private fun scheme(
         lightColorScheme()
     }
     return base.copy(
+        // background 与 surfaceContainer* 家族必须随底色表显式钉死：漏映射会落
+        // Compose 默认值（body #1C1B1F ≠ surface #09090B），顶栏/正文出现色带断层。
+        background = Color(surface),
         surface = Color(surface),
+        surfaceContainerLowest = Color(surfaceLowest),
+        surfaceContainerLow = Color(surfaceLow),
+        surfaceContainer = Color(surfaceLow),
+        surfaceContainerHigh = Color(surfaceHigh),
+        surfaceContainerHighest = Color(surfaceHigh),
         onSurface = Color(onSurface),
         onSurfaceVariant = Color(onSurfaceVariant),
         outline = Color(outline),
@@ -118,6 +136,7 @@ fun buildColorScheme(appTheme: AppTheme): ColorScheme = when (appTheme) {
     AppTheme.dark -> scheme(
         dark = true,
         surface = SURFACE_DARK,
+        surfaceLowest = SURFACE_LOWEST_DARK,
         surfaceLow = SURFACE_LOW_DARK,
         surfaceHigh = SURFACE_HIGH_DARK,
         onSurface = ON_SURFACE_DARK,
@@ -128,6 +147,7 @@ fun buildColorScheme(appTheme: AppTheme): ColorScheme = when (appTheme) {
     AppTheme.warm -> scheme(
         dark = false,
         surface = SURFACE_WARM,
+        surfaceLowest = SURFACE_LOWEST_LIGHT,
         surfaceLow = SURFACE_LOW_WARM,
         surfaceHigh = SURFACE_HIGH_WARM,
         onSurface = ON_SURFACE_WARM,
@@ -138,6 +158,7 @@ fun buildColorScheme(appTheme: AppTheme): ColorScheme = when (appTheme) {
     AppTheme.light -> scheme(
         dark = false,
         surface = SURFACE_LIGHT,
+        surfaceLowest = SURFACE_LOWEST_LIGHT,
         surfaceLow = SURFACE_LOW_LIGHT,
         surfaceHigh = SURFACE_HIGH_LIGHT,
         onSurface = ON_SURFACE_LIGHT,

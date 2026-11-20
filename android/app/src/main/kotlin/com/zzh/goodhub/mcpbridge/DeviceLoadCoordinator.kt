@@ -30,6 +30,19 @@ object DeviceLoadCoordinator {
         fun mark()
     }
 
+    /** 场景 B 暂存标记键（宿主 ondevice prefs 键域；值 = epoch 毫秒）。 */
+    const val PENDING_LOAD_KEY = "ondevice.pendingLoad"
+
+    /** 暂存标记 TTL（Dart OnDevicePendingLoad.ttl 同值 30min：过期即弃）。 */
+    const val PENDING_LOAD_TTL_MS = 30L * 60L * 1000L
+
+    /**
+     * 暂存标记新鲜判据（Dart OnDevicePendingLoad.remaining 语义镜像）：
+     * null/缺失 = 无待办；未过 TTL = 新鲜（含时钟轻微前跳的容差口径）。
+     */
+    fun isPendingLoadFresh(markerMs: Long?, nowMs: Long): Boolean =
+        markerMs != null && nowMs - markerMs < PENDING_LOAD_TTL_MS
+
     /** 协调出口（send 编排按此分派：继续端侧 / 本轮显式收口 / 降级云端）。 */
     sealed class Result {
         /** 装载就绪（或本就 ready）→ 继续端侧发送。 */

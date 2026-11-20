@@ -83,6 +83,12 @@ object HistoryPolicyIds {
         bare -> "裸 prompt（无历史）"
         else -> id
     }
+
+    /** 全部合法 id（存储校验白名单，Dart HistoryPolicyIds.all 同概念）。 */
+    val all = setOf(dropOldest, anchorRecent, rollingSummary, bare)
+
+    /** 合法性校验（存储读回锚：非法 id 落侧别默认）。 */
+    fun isValid(id: String): Boolean = id in all
 }
 
 /** 历史策略默认（端侧默认 ①；与 Dart kDeviceDefaultPolicyId 同值）。 */

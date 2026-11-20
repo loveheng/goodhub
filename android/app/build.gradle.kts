@@ -101,6 +101,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // dogfood 渠道（2026-11-20 用户拍板）：release 基础 + versionName -dogfood
+        // 后缀，同包名覆盖安装，不设 productFlavor；签名沿用 release 现状（debug keys）。
+        create("dogfood") {
+            initWith(getByName("release"))
+            versionNameSuffix = "-dogfood"
+            matchingFallbacks += listOf("release")
+        }
     }
 
     packaging {
@@ -186,7 +193,9 @@ dependencies {
     implementation(project(":core:tokens"))
 
     // 真机 AI 调试桥（native-migration P4 基线采集）：仅 debug 装配（AAR 复合构建）
-    debugImplementation("com.appdebugbridge:library")
+    debugImplementation("com.appdebugbridge:app-debug-bridge:0.5.2")
+    // 统一节点源（compose 投影）：ComposeSemanticsCollector 产 DebugNode 喂观测+动作双面
+    debugImplementation("com.appdebugbridge:app-debug-bridge-compose:0.4.9")
 }
 
 kotlin {
