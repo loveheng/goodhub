@@ -193,7 +193,9 @@ fun ChatComposer(
                             style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.micro, color = t.l1Info),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(140.dp),
+                            // 对位旧 Flutter Flexible：随内容收缩、仅在底栏空间不足时省略
+                            // （固定宽会让短名也撑满 140dp、长名恒截断）。
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                     }
                 }
