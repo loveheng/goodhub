@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -266,9 +267,14 @@ fun ChatPage(
             )
         },
     ) { openDrawer ->
+        // insets 清零理由同五子页：壳级已消费系统栏 insets——本页 Scaffold 的
+        // contentWindowInsets 与 TopAppBar 的 windowInsets 再各自垫一次，即主页
+        // 顶/底双份留白（标题下坠 141px、composer 悬离手势条 84px）。
         Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 TopAppBar(
+                    windowInsets = WindowInsets(0, 0, 0, 0),
                     title = {
                         Text(text = currentTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },

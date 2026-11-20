@@ -4,7 +4,6 @@ format: v1
 epic: native-migration
 total-merged: 3
 last-merge: 2026-11-20
-state: maintenance
 ---
 
 # native-migration
@@ -45,5 +44,5 @@ state: maintenance
 - 风险观察（G2 转办三项随运行复评）：ref-store spilled / geniex create 不可取消 / LiteRT responseFormat 实证
 
 ## 断点
-- [断点] 已完结：P5 全量收口：设计稿施工序 P0→P5 全闭环（Dart 物理删除+Gradle-only+云路真机验收）；UI 换装对账四批修复+debug-bridge 全端口真机验收四项实证；标记结算 16 处 DEGRADE 定性带日志 fail-safe 观察项
+- [断点] 下一步：等待拆解
 - [G2 签字] 2026-11-19 用户签字通过（机械判据四项全绿：测试/向量集 + UNCERTAIN 清零 + 像素基线同态对比四屏 ≤0.42%、drawer/settings 超标项掩码定性为内容态差异 + release(4018) 冒烟 FATAL=0）。**Dart 绝对只读单向阀自此生效**：lib/ 冻结为只读参考面，混态不对外发布；后续走 P4（只发布规范级）/P5 收口
