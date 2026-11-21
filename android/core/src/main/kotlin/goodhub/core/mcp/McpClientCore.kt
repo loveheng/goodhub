@@ -78,6 +78,14 @@ class McpClientCore(private val transport: TransportMirror) {
         negotiating = null
     }
 
+    /**
+     * 探活（MCP 标准 ping request；result 为空 object 即活）——健康调度心跳
+     * 消费（McpHealthScheduler）；抛 McpException/McpNetworkException = 探活失败。
+     */
+    fun ping() {
+        call("ping")
+    }
+
     /** 能力协商：initialize 握手 + initialized 通知，结果按实例缓存（幂等）。 */
     fun negotiate(): ServerCapabilities {
         negotiating?.let { return it }
@@ -248,6 +256,18 @@ class McpClientCore(private val transport: TransportMirror) {
         }
         call("resources/unsubscribe", JsonObject().apply { addProperty("uri", uri) })
         subscribedUris.remove(uri)
+    }
+
+    /** 资源清单（resources/list；重连重放补订的「新增 uri」来源）。 */
+    fun listResources(): List<String> {
+        val result = call("resources/list") ?: return emptyList()
+        if (!result.isJsonObject) return emptyList()
+        val arr = result.asJsonObject.get("resources")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?: return emptyList()
+        return arr.mapNotNull { e ->
+            e.takeIf { it.isJsonObject }?.asJsonObject
+                ?.get("uri")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        }
     }
 
     /**

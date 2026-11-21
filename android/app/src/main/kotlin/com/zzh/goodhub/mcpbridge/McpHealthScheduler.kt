@@ -4,6 +4,7 @@ import goodhub.core.mcp.ConnectionHealthState
 import goodhub.core.mcp.ExponentialBackoff
 import goodhub.core.mcp.McpNetworkException
 import java.time.Duration
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -31,7 +32,14 @@ class McpHealthScheduler(
     private val backoff: ExponentialBackoff = ExponentialBackoff(),
 ) {
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(r, "mcp-health-scheduler").apply { isDaemon = true }
+        Thread(r, "mcp-health-trigger").apply { isDaemon = true }
+    }
+
+    /** 探活执行池（与触发器分离——单线程调度器上 submit 自等会死锁：周期 tick
+     *  占住唯一线程等一个排在自己后面的任务，恒超时判失败 → 健康端点 ~30s 必判
+     *  OFFLINE 且永不恢复）。 */
+    private val prober: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "mcp-health-prober").apply { isDaemon = true }
     }
 
     private var periodicOn = false
@@ -54,7 +62,7 @@ class McpHealthScheduler(
 
     /** 单次探活：成功 online；超时 busyExempt；连接级错误恒计数（修复 A+B 分级）。 */
     fun tick() {
-        val task = scheduler.submit { ping() }
+        val task = prober.submit { ping() }
         try {
             task.get(probeTimeout.toMillis(), TimeUnit.MILLISECONDS)
             state.tickSuccess()
@@ -88,5 +96,6 @@ class McpHealthScheduler(
 
     fun shutdown() {
         scheduler.shutdownNow()
+        prober.shutdownNow()
     }
 }
