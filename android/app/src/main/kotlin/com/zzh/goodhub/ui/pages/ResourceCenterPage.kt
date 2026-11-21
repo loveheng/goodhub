@@ -69,6 +69,8 @@ fun ResourceCenterPage(
     byokSource: com.zzh.goodhub.ui.sections.ByokUiSource? = null,
     /** 节点段真数据源（接线③：null = 远程服务面诚实降级态）。 */
     nodesSource: com.zzh.goodhub.ui.sections.NodesUiSource? = null,
+    /** 本地插件卡工具区数据源（节点卡 tools 源注入批：null = 卡头计数诚实降级态）。 */
+    pluginToolsSource: com.zzh.goodhub.ui.cards.ServerToolsUiSource? = null,
 ) {
     val t = LocalConsoleTokens.current
     val context = LocalContext.current
@@ -179,6 +181,7 @@ fun ResourceCenterPage(
                             isDefaultPrivate = ::isDefaultPrivate,
                             onPinToggle = { id, label, isDefault -> pinToggle(id, label, isDefault) },
                             onFlash = onFlash,
+                            tools = pluginToolsSource,
                         )
                     }
                 }

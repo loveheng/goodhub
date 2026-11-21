@@ -358,6 +358,8 @@ class NativeShellActivity : ComponentActivity() {
                         ),
                         // 本地插件段真数据源（插件接线批）：发现 + 信任治理 + 挂载开关。
                         localPluginsSource = localPluginsSource,
+                        // 本地插件卡工具区数据源（节点卡 tools 源注入批）：快照 faces 缓存投影。
+                        pluginToolsSource = com.zzh.goodhub.mcpbridge.PluginToolsUiSourceBridge(pluginRuntime),
                         // 本地插件变更时钟（挂载批）：挂载/摘除/治理写递增 → UI 重扫热刷新。
                         localPluginsChanges = pluginRuntime.changesFlow,
                         // 节点段真数据源（接线③）：远程端点目录 + 探活 + 开关挂载。

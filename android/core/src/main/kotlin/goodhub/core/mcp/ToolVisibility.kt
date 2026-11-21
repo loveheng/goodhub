@@ -37,3 +37,16 @@ fun parseToolVisibility(meta: JsonElement?): ToolVisibility {
     if (!raw.isJsonPrimitive || !raw.asJsonPrimitive.isString) return ToolVisibility.PRIVATE
     return if (raw.asString.trim().lowercase() == "shared") ToolVisibility.SHARED else ToolVisibility.PRIVATE
 }
+
+/**
+ * 是否显式声明了 `_meta.goodhub.visibility`（字符串即算，取值合法性归
+ * [parseToolVisibility] 裁决）——UI 三态 pill 的「显式 shared / 显式 private /
+ * 未声明兜底」判据（语义源 Dart McpCatalogTool.fromSchema declared 投影）。
+ */
+fun parseToolVisibilityDeclared(meta: JsonElement?): Boolean {
+    if (meta == null || !meta.isJsonObject) return false
+    val goodhub = meta.asJsonObject.get(TOOL_META_GOODHUB_NAMESPACE) ?: return false
+    if (!goodhub.isJsonObject) return false
+    val raw = goodhub.asJsonObject.get(TOOL_VISIBILITY_KEY) ?: return false
+    return raw.isJsonPrimitive && raw.asJsonPrimitive.isString
+}

@@ -33,6 +33,8 @@ data class ToolSchemaMirror(
     val visibility: String? = null,
     /** tools/list annotations 原文（L1/L2 网关 classify 裁决源；缺失 = null）。 */
     val annotations: Map<String, Any?>? = null,
+    /** `_meta.goodhub.visibility` 是否显式声明（false = 未声明兜底；UI 三态 pill 判据）。 */
+    val visibilityDeclared: Boolean = false,
 )
 
 /** 工具面镜像（单 server 直达面：schema 缓存 + 裸名执行）。 */
@@ -162,6 +164,7 @@ class ToolRouter(
                 parametersSchema = s.parametersSchema,
                 visibility = s.visibility,
                 annotations = s.annotations,
+                visibilityDeclared = s.visibilityDeclared,
             )
         }
     }

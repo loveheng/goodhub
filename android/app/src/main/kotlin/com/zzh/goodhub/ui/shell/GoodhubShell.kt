@@ -90,6 +90,8 @@ fun GoodhubShell(
     gatewayControlSource: com.zzh.goodhub.ui.sections.GatewayControlSource? = null,
     /** 本地插件段真数据源透传（插件接线批：null = 发现面诚实降级态）。 */
     localPluginsSource: com.zzh.goodhub.ui.sections.LocalPluginsUiSource? = null,
+    /** 本地插件卡工具区数据源透传（节点卡 tools 源注入批：null = 卡头计数诚实降级态）。 */
+    pluginToolsSource: com.zzh.goodhub.ui.cards.ServerToolsUiSource? = null,
     /** 节点段真数据源透传（接线③：null = 远程服务面诚实降级态）。 */
     nodesSource: com.zzh.goodhub.ui.sections.NodesUiSource? = null,
     /** 云端引擎段真数据源透传（会话接线批②：null = Tab2 诚实降级态）。 */
@@ -209,6 +211,7 @@ fun GoodhubShell(
                         localPluginsChanges = localPluginsChanges,
                         byokSource = byokSource,
                         nodesSource = nodesSource,
+                        pluginToolsSource = pluginToolsSource,
                     )
                     ShellPage.MEMORY_BOARD -> com.zzh.goodhub.ui.pages.MemoryBoardPage(memorySource, onFlash)
                     ShellPage.TASK_LEDGER -> com.zzh.goodhub.ui.pages.TaskLedgerPage(ledgerSource)

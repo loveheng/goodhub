@@ -8,6 +8,7 @@ import goodhub.core.mcp.McpException
 import goodhub.core.mcp.McpProtocolException
 import goodhub.core.mcp.SseFrameHandlers
 import goodhub.core.mcp.parseToolVisibility
+import goodhub.core.mcp.parseToolVisibilityDeclared
 import goodhub.core.tool.AssembledToolCall
 import goodhub.core.tool.McpToolFaceMirror
 import goodhub.core.tool.ToolExecutionResult
@@ -103,6 +104,7 @@ class LocalPluginFace(
                     parametersSchema = t.asJsonObject.get("inputSchema")
                         ?.takeIf { it.isJsonObject }?.toString(),
                     visibility = parseToolVisibility(t.asJsonObject.get("_meta")).name.lowercase(),
+                    visibilityDeclared = parseToolVisibilityDeclared(t.asJsonObject.get("_meta")),
                     annotations = flatAnnotationMap(t.asJsonObject.get("annotations")),
                 )
             }
