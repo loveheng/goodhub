@@ -18,3 +18,5 @@ last-merge: 2026-11-20
 - [2026-11-21] [验证]: assembleDebug 绿 + 真机实证：用户气泡=透明底+发丝边+3px 数据指针左竖条+等宽「你」标签（indigo 600 dataRef），AI 回复=无卡+等宽「GoodHub」来源标签+富文本正文（粗体/代码块卡渲染正常），双角色区分与旧版 track_entry_render 一致
 - [2026-11-21] [变更]: 设置页端侧模型配置卡布局优化（用户点名「堆积在一起」）：①驻留策略 TextButton×3（最小触控宽不等距）改 SingleChoiceSegmentedButtonRow 三段控件——对位外观段既有形态 ②子区块间距 4/6dp 混用统一为 16dp、运行库标题→状态行 2dp→4dp ③电池警示行 CenterVertically→Top 对齐+文案 top 4dp（多行红字下按钮不再悬浮中部）④卸载/镜像/安装/去设置 TextButton 补 contentPadding(10,4) 紧凑化。功能与数据接线零变化
 - [2026-11-21] [验证]: assembleDebug 绿 + 真机实证：端侧模型配置卡子区块间距统一、驻留策略三段分段控件（智能选中紫底）与外观段同形态、「去设置」顶部对齐不再悬浮红字中部、卸载/镜像/安装按钮紧凑化
+- [2026-11-21] [变更]: 会话页双轨流渲染节奏优化（用户点名「堆积在一起」续）：列表为普通 Column 无项间间距、节奏全靠条目自持 padding——①TrackUser/TrackText 纵向 padding 4dp→6dp ②「GoodHub」标签↔正文、用户气泡内「你」标签↔正文 2dp→4dp ③TrackCall 工具行原无 padding（紧贴相邻气泡/回复）补 vertical 2dp
+- [2026-11-21] [验证]: assembleDebug 绿 + 真机实证：会话页条目间距恢复呼吸感——用户气泡↔回复 12dp、工具行上下 8dp、「GoodHub」标签↔正文 4dp、用户气泡内「你」标签↔正文 4dp

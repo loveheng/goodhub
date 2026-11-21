@@ -111,13 +111,13 @@ private fun TrackTextEntry(entry: TrackText) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 6.dp),
     ) {
         Text(
             text = "GoodHub",
             style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.microSm, color = t.terminalMuted),
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(4.dp))
         StreamingRichText(entry.text)
     }
 }
@@ -162,7 +162,7 @@ private fun TrackUserEntry(text: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(t.cardRadius.dp))
             .border(1.dp, t.hairline, RoundedCornerShape(t.cardRadius.dp)),
     ) {
@@ -174,7 +174,7 @@ private fun TrackUserEntry(text: String) {
                 text = "你",
                 style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.microSm, color = t.dataRef),
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = text,
                 style = TextStyle(fontSize = Fsz.reading, lineHeight = Fsz.reading * 1.5f),
@@ -198,7 +198,10 @@ private fun TrackCallEntry(entry: goodhub.core.track.TrackCall) {
     remember(entry) { entry.listeners.apply { clear(); add { tick++ } } }
     val settled = entry.phase == CallCardPhase.success || entry.phase == CallCardPhase.failed ||
         entry.phase == CallCardPhase.cancelled
-    Column {
+    // 工具行补纵向呼吸（原无 padding，紧贴相邻气泡/回复形成堆挤）。
+    Column(
+        Modifier.padding(vertical = 2.dp),
+    ) {
         Text(
             text = "⚙ ${entry.tool} · ${phaseLabel(entry.phase)}",
             style = TextStyle(
