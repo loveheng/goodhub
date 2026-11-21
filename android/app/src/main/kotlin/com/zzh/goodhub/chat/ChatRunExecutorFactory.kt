@@ -8,6 +8,7 @@ import goodhub.core.tool.AssembledToolCall
 import goodhub.core.tool.CatalogEntry
 import goodhub.core.tool.GateDelegate
 import goodhub.core.tool.MemoryStoreMirror
+import goodhub.core.tool.DiscoveryExecutor
 import goodhub.core.tool.MemoryToolExecutor
 import goodhub.core.tool.PermissionGateway
 import goodhub.core.tool.ToolExecutor
@@ -55,6 +56,11 @@ object ChatRunExecutorFactory {
         pluginRuntime: com.zzh.goodhub.mcpbridge.LocalPluginRuntime? = null,
         /** 会话绑定三态读取（会话接线批：会话 activePrivateServerId 原值——null=未绑定回退钉选 / ""=显式公共 / id=绑定）。 */
         sessionBinding: () -> String? = { null },
+        /** use_server 占槽写回（2026-11-22 真机缺陷修复：占槽跨轮不持久——per-Run
+         *  ToolRouter 的 pending 随 endRun 丢弃且生产 deps 链未接，会话绑定从未写回。
+         *  use_server 成功后经此口直接落会话绑定，下一轮 sessionBinding 读到即持久。
+         *  serverId=null = use_server("all") 清空=显式公共 ""。null = 不写回）。 */
+        onUseServer: ((String?) -> Unit)? = null,
         /** 远程端点运行时（接线③：快照与本地插件合并消费——挂载/卸载下次 Run 生效）。 */
         remoteRuntime: com.zzh.goodhub.mcpbridge.RemoteServerRuntime? = null,
     ): ChatRunExecutor {
@@ -92,6 +98,11 @@ object ChatRunExecutorFactory {
                         val r = chainExecutor.execute(
                             AssembledToolCall(id = call.id, name = call.name, argumentsJson = call.argumentsJson),
                         )
+                        // use_server 占槽写回（2026-11-22 真机缺陷修复）：成功即落
+                        // 会话绑定（跨轮持久）；"all" 清空 = 显式公共（""）。
+                        if (onUseServer != null && call.name == goodhub.core.tool.DiscoveryExecutor.USE_SERVER && !r.isError) {
+                            onUseServer.invoke(parseUseServerTarget(call.argumentsJson))
+                        }
                         ToolResult(content = r.content, isError = r.isError)
                     },
                     // 轮内即时回填（2026-11-21 验收③修）：ToolResult 必须在下一轮 send 前
@@ -235,6 +246,20 @@ object ChatRunExecutorFactory {
             override val annotations = mapOf<String, Any?>("readOnlyHint" to true)
         },
     )
+
+    /** use_server 参数解析：server_id → 会话绑定目标（"all" → null 清空 = 显式公共）。
+     *  仅在调用成功后调用（失败路径 isError 已把守，非法形状兜底显式公共）。 */
+    internal fun parseUseServerTarget(argumentsJson: String): String? {
+        val args = runCatching {
+            com.google.gson.JsonParser.parseString(argumentsJson.trim().ifEmpty { "{}" }).asJsonObject
+        }.getOrNull() ?: return ""
+        val v = args.get("server_id")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        return when {
+            v == DiscoveryExecutor.USE_SERVER_ALL -> null // 清空槽位 = 显式公共
+            v == null -> "" // 缺 server_id：兜底显式公共（不回退钉选）
+            else -> v
+        }
+    }
 
     /** 发现元工具 schema 声明（Dart discovery_executor staticSchemas 契约镜像：
      * 常驻下发不条件化——listApps 自带「未挂载任何服务」诚实回告）。 */

@@ -28,6 +28,9 @@ interface RouterView {
     /** Run 收尾：丢快照 + 丢弃未提交 pending（§8.2.2 前置 Abort）。 */
     fun endRun()
 
+    /** 切域事务提交点：把 pending 的 use_server 请求落到活跃槽位（Run 正常收尾=显式意图）。 */
+    fun commitPendingSlot()
+
     /** 已激活私有服务快照（Run 启动后与 composeSystemPrompt 同拍同源）。 */
     val effectiveSlot: String?
 
@@ -149,6 +152,10 @@ class ChatRunOrchestratorKt(
 
     /** 会话绑定捕获（收尾）：本轮 use_server/activate 改写经三态写回契约落到会话元数据。 */
     fun writebackSlot(router: RouterView, session: ConversationSession) {
+        // 先提交 pending 再丢快照（2026-11-22 真机缺陷修复）：endRun 先行会丢弃
+        // use_server 的 pending——effectiveSlot 回退旧槽位并覆盖会话绑定，占槽
+        // 跨轮不持久（下轮回钉选/旧域，模型被迫每轮重占槽）。
+        router.commitPendingSlot()
         router.endRun() // Run 收尾：丢快照 + 丢弃未提交 pending（§8.2.2 前置 Abort）
         val slot = router.effectiveSlot
         if (slot != null) {

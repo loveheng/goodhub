@@ -685,6 +685,11 @@ class NativeShellActivity : ComponentActivity() {
                 // 会话绑定三态（会话接线批）：每 Run 读会话 activePrivateServerId
                 // 原值——""=显式公共 / id=会话覆盖钉选 / null=钉选回退。
                 sessionBinding = { sessionService.session.activePrivateServerId },
+                // use_server 占槽写回（2026-11-22 真机缺陷修复）：占槽成功即落
+                // 会话绑定——null=all 清空=显式公共 ""。
+                onUseServer = { target ->
+                    sessionService.session.bindPrivateServer(target ?: "")
+                },
                 // 接线③：远程端点快照合并消费（挂载/卸载下次 Run 生效）。
                 remoteRuntime = remoteRuntime,
             )
