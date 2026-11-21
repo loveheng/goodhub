@@ -1,6 +1,7 @@
 package com.zzh.goodhub.mcpbridge
 
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.google.gson.JsonObject
 import goodhub.core.tool.ToolExecutor
 import java.io.BufferedReader
@@ -26,6 +27,10 @@ class GatewayServer(
     private val executor: ToolExecutor,
     private val audit: (tool: String, ok: Boolean, error: String?) -> Unit,
     private val knownMasks: () -> Map<String, String> = { emptyMap() },
+    /** 执行器提供位（插件挂载批：每请求消费运行时快照重建链；null = 固定执行器）。 */
+    private val executorProvider: (() -> ToolExecutor)? = null,
+    /** tools/list 投影位（插件挂载批：海关 F1.9 只回 shared；null = 恒空诚实降级）。 */
+    private val toolsProvider: (() -> List<goodhub.core.tool.ToolSchemaMirror>)? = null,
 ) {
 
     private val gson = Gson()
@@ -127,10 +132,22 @@ class GatewayServer(
 
         return when (method) {
             "ping" -> "200 OK" to rpcResult(id, gson.toJsonTree(mapOf("pong" to true)).toString())
-            "tools/list" -> "200 OK" to rpcResult(id, """{"tools":[]}""")
+            "tools/list" -> "200 OK" to rpcResult(id, gson.toJson(toolsListPayload()))
             "tools/call" -> handleToolsCall(id, rpc.get("params")?.asJsonObject)
             else -> "200 OK" to rpcError(id, -32601, "未知方法: $method")
         }
+    }
+
+    /** tools/list 投影（海关 F1.9：PC 投影只回 shared；未接线 = 恒空诚实降级）。 */
+    private fun toolsListPayload(): Map<String, List<Map<String, Any?>>> {
+        val schemas = toolsProvider?.invoke() ?: emptyList()
+        val tools = schemas.map { s ->
+            val schema: Any = s.parametersSchema?.let {
+                runCatching { JsonParser.parseString(it) }.getOrNull() ?: JsonObject()
+            } ?: JsonObject()
+            mapOf("name" to s.name, "description" to s.description, "inputSchema" to schema)
+        }
+        return mapOf("tools" to tools)
     }
 
     /** tools/call：Guarded 链执行 → PII 出站遮蔽 → ops 审计 → JSON-RPC 结果。 */
@@ -141,7 +158,9 @@ class GatewayServer(
         val argsJson = arguments?.toString() ?: "{}"
 
         val started = System.currentTimeMillis()
-        val result = runCatching { executor.execute(goodhub.core.tool.AssembledToolCall(id = name, name = name, argumentsJson = argsJson)) }
+        // 每请求消费执行器提供位（插件挂载批：快照换代即下轮生效；null = 固定链）。
+        val activeExecutor = executorProvider?.invoke() ?: executor
+        val result = runCatching { activeExecutor.execute(goodhub.core.tool.AssembledToolCall(id = name, name = name, argumentsJson = argsJson)) }
         val elapsed = System.currentTimeMillis() - started
 
         return result.fold(

@@ -58,11 +58,13 @@ fun composeLocalToolChain(
     gatewayFactory: (ToolExecutor) -> PermissionGateway,
     localResource: ToolExecutorLayer? = null,
     memoryTool: ToolExecutorLayer,
+    /** serverId → 一行摘要（get_connected_apps 目录；缺省空 = 诚实无摘要）。 */
+    serverSummaries: Map<String, String> = emptyMap(),
 ): LocalToolChain {
     var gatewayRef: PermissionGateway? = null
     val layers = buildList {
         add(ToolExecutorLayer { inner -> GuardedExecutor(connections, router, inner) })
-        add(ToolExecutorLayer { inner -> DiscoveryExecutor(router, inner, serverSummaries = emptyMap()) })
+        add(ToolExecutorLayer { inner -> DiscoveryExecutor(router, inner, serverSummaries = serverSummaries) })
         add(skillActivation)
         add(hydration)
         // 计划围栏（编排 B1）：PlanProposalTool → PlanGuard → Gateway（铁律链序

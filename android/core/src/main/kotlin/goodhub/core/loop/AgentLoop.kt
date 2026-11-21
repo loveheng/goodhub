@@ -51,6 +51,9 @@ class AgentLoop(
     private val blockDelegate: BlockDelegate? = null,
     private val breakerThreshold: Int = 3,
     private val maxTurns: Int = 8,
+    /** 轮内结果回调（2026-11-21 真机验收③修）：执行点即时回填（含 breaker 回填终态），
+     *  禁消费方等 run 返回后重放事件再补挂——多轮同步 Loop 下 transcript 会缺 ToolResult。 */
+    private val onToolResult: ((call: ToolCall, result: ToolResult) -> Unit)? = null,
 ) {
     private var aborted = false
     private var activeCall: ToolCall? = null
@@ -110,6 +113,7 @@ class AgentLoop(
                             if (manual != null) backfill = ToolResult(manual, isError = false)
                         }
                         events.add(LoopToolCallFinished(call, backfill))
+                        onToolResult?.invoke(call, backfill)
                         activeCall = null
                     }
                     is EngineEvent.Done -> requiresTool = e.reason == "toolCalls"

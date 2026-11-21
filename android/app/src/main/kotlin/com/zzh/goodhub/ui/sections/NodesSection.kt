@@ -241,13 +241,51 @@ fun NodesSection(
                             )
                         }
                     }
-                    if (!addingEp) {
+                    if (!addingEp && editingId == null) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
                             TextButton(onClick = { addingEp = true }) {
                                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.width(16.dp))
                                 Text("添加服务")
                             }
                         }
+                    }
+                    // 添加/编辑表单（ServerEndpointForm 对位件，2026-11-21 面②补线）：
+                    // 全生命周期收敛本段——新增与编辑共用一-form；apiKey 只走 setApiKey
+                    // 安全存储通道（F1.12），不进目录 JSON。
+                    if (addingEp || editingId != null) {
+                        val editing = editingId?.let { id -> endpoints.firstOrNull { it.id == id } }
+                        ServerEndpointForm(
+                            initialName = editing?.name ?: "",
+                            initialEndpoint = editing?.endpoint ?: "",
+                            hasStoredKey = editing != null && !epKeys[editing.id].isNullOrEmpty(),
+                            onDismiss = {
+                                addingEp = false
+                                editingId = null
+                            },
+                            onSave = { name, endpoint, apiKey ->
+                                val epId = editing?.id ?: "ep_${java.util.UUID.randomUUID().toString().replace("-", "").take(16)}"
+                                val next = endpoints.filterNot { it.id == epId } + ServerEndpointUi(
+                                    id = epId,
+                                    name = name,
+                                    endpoint = endpoint,
+                                    enabled = editing?.enabled ?: true,
+                                    hasKey = editing?.hasKey ?: apiKey.isNotBlank(),
+                                    tierPrivate = editing?.tierPrivate ?: true,
+                                )
+                                scope.launch {
+                                    try {
+                                        source.save(next)
+                                        if (apiKey.isNotBlank()) source.setApiKey(epId, apiKey)
+                                        onFlash(if (editing == null) "✓ 已添加服务 $name" else "✓ 已更新服务 $name")
+                                    } catch (e: Exception) {
+                                        onFlash("⚠ 保存失败：${e.message ?: "请稍后重试"}")
+                                    }
+                                    initNodes()
+                                }
+                                addingEp = false
+                                editingId = null
+                            },
+                        )
                     }
                 }
             }
@@ -282,8 +320,73 @@ fun NodesSection(
     }
 }
 
-/** 在线状态点（在线绿 / 待授权与离线 Rose / 探测中 Cyan / 未探测灰）。 */
+/**
+ * 端点添加/编辑表单（ServerEndpointForm 对位件，2026-11-21 面②补线）：
+ * name/endpoint 必填；apiKey 编辑态留空 = 保持已存令牌（不回写覆盖）。
+ */
 @Composable
+private fun ServerEndpointForm(
+    initialName: String,
+    initialEndpoint: String,
+    hasStoredKey: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (name: String, endpoint: String, apiKey: String) -> Unit,
+) {
+    val t = LocalConsoleTokens.current
+    var name by remember { mutableStateOf(initialName) }
+    var endpoint by remember { mutableStateOf(initialEndpoint) }
+    var apiKey by remember { mutableStateOf("") }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(t.cardRadius.dp))
+            .border(1.dp, t.hairline, RoundedCornerShape(t.cardRadius.dp))
+            .padding(8.dp),
+    ) {
+        Text(
+            text = if (initialName.isEmpty()) "添加远程 MCP 服务" else "编辑服务 $initialName",
+            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.telemetry),
+        )
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.material3.OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("服务名称") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.material3.OutlinedTextField(
+            value = endpoint,
+            onValueChange = { endpoint = it },
+            label = { Text("端点 URL（http(s)://…/mcp）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.material3.OutlinedTextField(
+            value = apiKey,
+            onValueChange = { apiKey = it },
+            label = {
+                Text(if (hasStoredKey) "Bearer 令牌（留空 = 保持已存）" else "Bearer 令牌（可空）")
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
+            TextButton(onClick = onDismiss) { Text("取消") }
+            Spacer(Modifier.width(8.dp))
+            TextButton(
+                enabled = name.isNotBlank() && endpoint.isNotBlank(),
+                onClick = { onSave(name.trim(), endpoint.trim(), apiKey) },
+            ) { Text("保存") }
+        }
+    }
+}
+
+/** 在线状态点（在线绿 / 待授权与离线 Rose / 探测中 Cyan / 未探测灰）。 */@Composable
 private fun StatusDot(probing: Boolean, probe: NodeProbeUiResult?) {
     val t = LocalConsoleTokens.current
     val color = when {
@@ -400,7 +503,7 @@ private fun NodeItem(
                 // 挂载/卸载开关（破坏性操作与高频开关之间留间距，防误触）。
                 Switch(checked = ep.enabled, onCheckedChange = onToggleMounted)
             }
-            // 展开区：编辑表单占位（ServerEndpointForm 对位件归卡族批）。
+            // 展开区：仅展示端点遥测；编辑表单收敛段级共用（editingId → ServerEndpointForm）。
             if (expanded) {
                 Text(
                     text = "端点：${ep.endpoint}",

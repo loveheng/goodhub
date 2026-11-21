@@ -174,6 +174,10 @@ last-merge: 2026-11-20
 
 ## 待归并（inbox）
 
+- [android-concurrency] 现象: Binder 传输 send 全部 'binder call 超时'——挂起请求永不执行，冷启动看门狗也不触发 | 根因: 状态迁移双写——submitAndWait 预置 state=CONNECTING 后调 startBind，而 startBind 的在途守卫（READY||CONNECTING→return）判定「已在途」直接 return，bind 永不发生；看门狗也随守卫 early-return 被跳过（schedule 在守卫之后） | 处置: 状态迁移归 startBind 单源——调用方（IDLE/DEAD 分支）只入队不碰状态，CONNECTING 迁移与守卫同点内聚；同类结构坑 = 「调用方预备状态 + 被调方守卫判预备态」必挂死，迁移权唯一 owner 化 | 回归: android/app/src/test/kotlin/com/zzh/goodhub/mcpbridge/LocalPluginTransportTest.kt（sync call roundtrip / pending queue flush / cold start timeout 三例——撤单源修复即红） (Ref: native-migration) (Ref: native-migration)
+
+- [android-jvm] 现象: JVM 单测批量失败 java.lang.NullPointerException: Cannot invoke org.json.JSONObject.put(...) return value is null（仅写路径用例红） | 根因: :app unitTests.isReturnDefaultValues=true 下 android.jar 的 org.json 是无实现桩——方法全部返回默认值 null，JSONObject 构造/put 链式调用即 NPE；与 Robolectric 无关（plain JUnit 同炸） | 处置: 持久化桥 JSON 面一律用 Gson（com.google.code.gson，:app 依赖自持——:core 的 implementation 不传递；版本对齐 2.11.0），禁在 JVM 单测可达路径引 org.json | 回归: android/app/src/test/kotlin/com/zzh/goodhub/mcpbridge/PluginTrustStoreTest.kt（corruptPayloadDegradesToEmptyWhitelist 等写路径 9 例——撤 Gson 换 org.json 即红） (Ref: native-migration) (Ref: native-migration)
+
 
 
 - [on-device] Android `http.get().bodyBytes` 大文件下载截断条目：待补回归段（归并门禁=四段齐备，回归钉待补后入「端侧 / 资产与构建」节）

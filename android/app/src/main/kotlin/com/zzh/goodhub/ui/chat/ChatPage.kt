@@ -2,6 +2,7 @@ package com.zzh.goodhub.ui.chat
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,8 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -18,12 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,18 +32,15 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import com.zzh.goodhub.ui.richtext.RichTextCore
-import com.zzh.goodhub.ui.richtext.RichTextView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,8 +49,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
@@ -142,7 +136,35 @@ interface ChatPageUiSource {
 
     /** 重命名（不动 transcript，当前会话同步内核标题）。 */
     suspend fun renameSession(id: String, title: String): Boolean = false
+
+    // —— 会话绑定面（会话接线批：挂载菜单弹层 + composer 状态带真数据）——
+
+    /** 会话绑定上下文投影（null = 桥缺席诚实降级，弹层回诚实空态）。 */
+    suspend fun sessionBindContext(): SessionBindContextUi? = null
+
+    /**
+     * 会话绑定写回（三态，Dart ConversationSession 语义镜像）：
+     * null=解除覆盖回钉选默认 / ""=显式公共 / id=绑定私有服务。
+     * [trackJson]/[draft] = 当前会话保底落盘载荷（与切换会话同口径）。
+     */
+    suspend fun bindSessionServer(
+        id: String?,
+        trackJson: List<Map<String, Any?>>,
+        draft: String?,
+    ): Boolean = false
 }
+
+/** 会话绑定上下文投影（快照一次读取；弹层/状态带消费）。 */
+data class SessionBindContextUi(
+    /** 当前会话绑定三态原值（null=未绑定 / ""=显式公共 / id=绑定）。 */
+    val bound: String?,
+    /** 本地插件选项（挂载批快照投影：title=serverTitle，subtitle=发现摘要）。 */
+    val plugins: List<SessionBindOption>,
+    /** 远程端点选项（接线③：目录 enabled 投影：title=展示名，subtitle=摘要）。 */
+    val remoteEndpoints: List<SessionBindOption>,
+    /** 钉选默认私有服务 id（不在池 = null）。 */
+    val defaultId: String?,
+)
 
 /** 会话恢复面（loadSession 产物：轨道条目已解码 + 输入草稿）。 */
 data class SessionRestoreUi(
@@ -162,6 +184,8 @@ fun ChatPage(
     modifier: Modifier = Modifier,
     /** L2 确认卡控制器（架构债 #29 补线：AppGateDelegate 前台路裁决面；null = 不挂）。 */
     consentController: GatewayConsentController? = null,
+    /** 本地插件变更时钟（挂载批：挂载/摘除/治理写递增 → 绑定上下文重拉热刷新）。 */
+    pluginChanges: kotlinx.coroutines.flow.StateFlow<Int>? = null,
 ) {
     val status = remember { ChatStatusController() }
     val scope = rememberCoroutineScope()
@@ -172,6 +196,8 @@ fun ChatPage(
     var showSessionMenu by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
     var showRoundRecord by remember { mutableStateOf(false) }
+    // 会话删除确认目标（抽屉长按 → 确认卡双闸；删除不可逆，禁单闸直删）。
+    var deleteTarget by remember { mutableStateOf<ConversationMetaUi?>(null) }
     val preferOnDevice = remember {
         mutableStateOf(
             context.getSharedPreferences(NATIVE_PREFS, Context.MODE_PRIVATE)
@@ -181,6 +207,12 @@ fun ChatPage(
     var conversations by remember { mutableStateOf<List<ConversationMetaUi>>(emptyList()) }
     var currentId by remember { mutableStateOf<String?>(null) }
     var currentTitle by remember { mutableStateOf("GoodHub") }
+    // 会话绑定上下文（会话接线批：会话切换/插件变更时钟/绑定写回三处触发重拉）。
+    var bindCtx by remember { mutableStateOf<SessionBindContextUi?>(null) }
+    val pluginTick = pluginChanges?.collectAsState()?.value ?: 0
+    LaunchedEffect(source, currentId, pluginTick) {
+        bindCtx = source?.sessionBindContext()
+    }
     // 双监听切分（切片 B/D）：status/tracks 各自 tick 驱动局部重组。
     var statusTick by remember { mutableIntStateOf(0) }
     var tracksTick by remember { mutableIntStateOf(0) }
@@ -250,18 +282,8 @@ fun ChatPage(
                     }
                 },
                 onDelete = { meta ->
-                    scope.launch {
-                        // 保真A｜1：删除（删当前 = 内核态回懒建态 + 轨道焚）。
-                        val ok = source?.deleteSession(meta.id, TrackEntryCodecBridge.encodeTrack(status.flushedTracks)) ?: false
-                        if (ok) {
-                            if (currentId == meta.id) status.resetForSession()
-                            conversations = source?.conversations() ?: conversations
-                            currentId = source?.currentId()
-                            currentTitle = source?.currentTitle() ?: "GoodHub"
-                        } else {
-                            onFlash("删除失败（编排桥未接入或文件缺席）")
-                        }
-                    }
+                    // 删除不可逆——先弹确认卡（双闸之二），裁决后执行真删除。
+                    deleteTarget = meta
                 },
                 onRename = { meta, title ->
                     scope.launch {
@@ -299,7 +321,7 @@ fun ChatPage(
                         // round-record（2026-10-31）：通告 + 记忆独立一处可查；危险态警示色。
                         IconButton(onClick = { showRoundRecord = true }) {
                             Icon(
-                                Icons.Filled.Bolt,
+                                Icons.Filled.History,
                                 contentDescription = "本轮记录",
                                 tint = if (status.hasDangerNotice) tDanger() else LocalConsoleTokens.current.terminalMuted,
                             )
@@ -310,20 +332,18 @@ fun ChatPage(
         ) { padding ->
             // 键盘弹出时完整顶起 composer：壳层 Scaffold 默认 insets 不含 ime、
             // composer 自身也无 ime 消费——原状下键盘盖住输入框下半截。
-            // ime 从屏底计（含导航栏区），此处补 max(ime - inner.bottom, 0)
-            // 避免与系统栏 padding 双算。
-            // 键盘弹出时完整顶起 composer：壳层 Scaffold 默认 insets 不含 ime、
-            // composer 自身也无 ime 消费——原状下键盘盖住输入框下半截。
-            // ime 从屏底计（含导航栏区），此处补 max(ime - navBar, 0) 避免与
-            // 系统栏 padding 双算。ViewCompat 监听取 Int 像素（Compose 1.7 的
-            // Dp 算术/Comparable 面收窄，不踩其坑）。
+            // padding = ime.bottom（屏底到键盘顶的绝对距离）：Scaffold 底部
+            // contentWindowInsets 已清零（无系统栏 padding 可双算），减 nav 反而在
+            // 「键盘弹出时 nav insets 仍非零」的 ROM 上留出 nav 高度的悬空间隙——
+            // composer 须紧贴键盘顶。Manifest 显式 adjustResize（防 adjustUnspecified
+            // 退化 adjustPan 整窗上移顶飞输入框）。ViewCompat 监听取 Int 像素
+            // （Compose 1.7 的 Dp 算术/Comparable 面收窄，不踩其坑）。
             val imeView = LocalView.current
             var extraBottomPx by remember { mutableIntStateOf(0) }
             DisposableEffect(imeView) {
                 val listener = androidx.core.view.OnApplyWindowInsetsListener { _, insets ->
                     val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
-                    val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
-                    extraBottomPx = (ime - nav).coerceAtLeast(0)
+                    extraBottomPx = ime.coerceAtLeast(0)
                     insets
                 }
                 androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(imeView, listener)
@@ -350,18 +370,37 @@ fun ChatPage(
                             onExampleTap = { input = it },
                         )
                         // 回到最新浮钮（P1-10：离底未读计数徽标；B2 唯一悬浮钮）。
+                        // 控制台风格（总纲③/§4.2）：surface 底 + hairline 边框 + cardRadius
+                        // 扁平卡——禁 M3 FAB 默认主题色大圆钮 + 弥散投影。
                         if (!status.autoFollow && status.tracks.isNotEmpty()) {
-                            FloatingActionButton(
-                                onClick = {
-                                    status.setAutoFollow(true)
-                                    status.pinToBottom()
-                                },
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(16.dp)
+                                    .clip(RoundedCornerShape(tCardRadius().dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, tHairline(), RoundedCornerShape(tCardRadius().dp))
+                                    .clickable {
+                                        status.setAutoFollow(true)
+                                        status.pinToBottom()
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                             ) {
-                                Box {
-                                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "回到最新")
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = "回到最新",
+                                        tint = tL1Info(),
+                                    )
                                     if (status.missedSinceDetach > 0) {
-                                        Badge { Text("${status.missedSinceDetach}") }
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "${status.missedSinceDetach}",
+                                            style = TextStyle(fontSize = Fsz.micro, color = Color.White),
+                                            modifier = Modifier
+                                                .background(tTerminalMuted(), RoundedCornerShape(8.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
                                     }
                                 }
                             }
@@ -373,10 +412,16 @@ fun ChatPage(
                         input = input,
                         onInputChange = { input = it },
                         running = status.running,
-                        hasContext = false, // 会话绑定面随 RouterView 装配批接通（诚实缺省非假数据）
-                        contextId = null,
-                        localPluginCount = 0,
-                        hasEndpoints = false,
+                        // 会话绑定面（会话接线批）：仅真绑定私有服务才展开状态带
+                        // （显式公共 "" 不展开——P0-2 零信息常驻行口径）。
+                        hasContext = !bindCtx?.bound.isNullOrEmpty(),
+                        contextId = bindCtx?.bound?.takeIf { it.isNotEmpty() }?.let { id ->
+                            bindCtx?.remoteEndpoints?.firstOrNull { it.id == id }?.title
+                                ?: bindCtx?.plugins?.firstOrNull { it.id == id }?.title
+                                ?: id
+                        },
+                        localPluginCount = bindCtx?.plugins?.size ?: 0,
+                        hasEndpoints = !bindCtx?.remoteEndpoints.isNullOrEmpty(), // 接线③：远程端点真值
                         pillTone = status.pillTone,
                         pillLabel = status.pillLabel,
                         runStartedAtMs = status.runStartedAtMs,
@@ -400,17 +445,44 @@ fun ChatPage(
                         onOpenModelPicker = source?.modelPickerData?.let { { showModelPicker = true } },
                     )
                 }
-                // —— 挂载菜单弹层（保真A｜2 接线；端点清单随 RouterView 装配批进真数据）——
+                // —— 挂载菜单弹层（保真A｜2 接线；会话绑定面随接线批进真数据）——
                 if (showSessionMenu) {
                     ModalBottomSheet(onDismissRequest = { showSessionMenu = false }) {
                         SessionContextSheetBody(
-                            bound = null,
-                            privEndpoints = emptyList(),
-                            localPlugins = emptyList(),
-                            defaultId = null,
-                            endpointName = { it },
-                            onBind = { showSessionMenu = false },
-                            onClear = { showSessionMenu = false },
+                            bound = bindCtx?.bound,
+                            privEndpoints = bindCtx?.remoteEndpoints ?: emptyList(),
+                            localPlugins = bindCtx?.plugins ?: emptyList(),
+                            defaultId = bindCtx?.defaultId,
+                            endpointName = { id ->
+                                bindCtx?.remoteEndpoints?.firstOrNull { it.id == id }?.title
+                                    ?: bindCtx?.plugins?.firstOrNull { it.id == id }?.title
+                                    ?: id
+                            },
+                            onBind = { id ->
+                                showSessionMenu = false
+                                scope.launch {
+                                    // 三态写回 + 保底落盘 + 上下文重拉（写后读一致性）。
+                                    val ok = source?.bindSessionServer(
+                                        id,
+                                        TrackEntryCodecBridge.encodeTrack(status.flushedTracks),
+                                        input,
+                                    ) ?: false
+                                    bindCtx = source?.sessionBindContext()
+                                    if (!ok) onFlash("绑定失败（编排桥未接入）")
+                                }
+                            },
+                            onClear = {
+                                showSessionMenu = false
+                                scope.launch {
+                                    val ok = source?.bindSessionServer(
+                                        null,
+                                        TrackEntryCodecBridge.encodeTrack(status.flushedTracks),
+                                        input,
+                                    ) ?: false
+                                    bindCtx = source?.sessionBindContext()
+                                    if (!ok) onFlash("解除绑定失败（编排桥未接入）")
+                                }
+                            },
                             onPickResource = {
                                 showSessionMenu = false
                                 onOpenPage(ChatUtilityPage.RESOURCE_CENTER)
@@ -420,6 +492,8 @@ fun ChatPage(
                                 onOpenPage(ChatUtilityPage.RESOURCE_CENTER)
                             },
                             bindLocked = status.running,
+                            modelSummary = source?.modelSummary,
+                            onOpenModelPicker = source?.modelPickerData?.let { { showModelPicker = true } },
                         )
                     }
                 }
@@ -474,6 +548,43 @@ fun ChatPage(
                         },
                     )
                 }
+                // —— 会话删除确认卡（抽屉长按双闸之二：不可逆破坏性操作禁直删）——
+                deleteTarget?.let { meta ->
+                    AlertDialog(
+                        onDismissRequest = { deleteTarget = null },
+                        title = { Text("删除会话") },
+                        text = {
+                            Text(
+                                text = deleteSessionNotice(meta.title),
+                                style = TextStyle(fontSize = Fsz.note),
+                            )
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { deleteTarget = null }) { Text("取消") }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                val target = meta
+                                deleteTarget = null
+                                scope.launch {
+                                    // 保真A｜1：删除（删当前 = 内核态回懒建态 + 轨道焚）。
+                                    val ok = source?.deleteSession(
+                                        target.id,
+                                        TrackEntryCodecBridge.encodeTrack(status.flushedTracks),
+                                    ) ?: false
+                                    if (ok) {
+                                        if (currentId == target.id) status.resetForSession()
+                                        conversations = source?.conversations() ?: conversations
+                                        currentId = source?.currentId()
+                                        currentTitle = source?.currentTitle() ?: "GoodHub"
+                                    } else {
+                                        onFlash("删除失败（编排桥未接入或文件缺席）")
+                                    }
+                                }
+                            }) { Text("删除", color = tDanger()) }
+                        },
+                    )
+                }
                 // L2 确认卡挂载位（架构债 #29 补线：AppGateDelegate 前台路——
                 // pending 非空即渲染；45s 超时/裁决收口归 GatewayConsentController）。
                 consentController?.pending?.let { pending ->
@@ -487,6 +598,19 @@ fun ChatPage(
 /** 危险色访问助手（tokens 经 composition local 单点）。 */
 @Composable
 private fun tDanger(): Color = LocalConsoleTokens.current.danger
+
+/** 非 Composable 位可用的 token 取值助手（悬浮钮/确认卡共用）。 */
+@Composable
+private fun tCardRadius(): Float = LocalConsoleTokens.current.cardRadius
+
+@Composable
+private fun tHairline(): Color = LocalConsoleTokens.current.hairline
+
+@Composable
+private fun tL1Info(): Color = LocalConsoleTokens.current.l1Info
+
+@Composable
+private fun tTerminalMuted(): Color = LocalConsoleTokens.current.terminalMuted
 
 /** 抽屉宿主薄壳（ModalNavigationDrawer 状态收口单点；openDrawer 回调供 AppBar 钮）。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -543,90 +667,3 @@ private fun ModalNavigationShell(
     }
 }
 
-/** 轨道条目渲染分发（卡族件接线 + 基础条目薄渲染；悬浮交互归各卡自管）。 */
-@Composable
-fun TrackEntryView(entry: TrackEntry) {
-    val t = LocalConsoleTokens.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        when (entry) {
-            is TrackText -> Column(
-                Modifier
-                    .background(t.terminalMuted.copy(alpha = 0.08f), RoundedCornerShape(t.cardRadius.dp))
-                    .padding(8.dp),
-            ) {
-                // 对位旧 streaming_rich_text：轨道文本走富文本渲染（粗体/行内代码/列表），
-                // 纯 Text 会把 **内容** 级 Markdown 原样裸露。
-                RichTextView(remember(entry.text) { RichTextCore.parse(entry.text) })
-            }
-            is TrackThinking -> Column {
-                Text(
-                    text = if (entry.expanded) "思考过程 ▾" else "思考过程 ▸",
-                    style = TextStyle(fontSize = Fsz.micro, color = t.terminalMuted),
-                )
-                if (entry.expanded) {
-                    Text(
-                        text = entry.text,
-                        style = TextStyle(fontSize = Fsz.micro, color = t.terminalMuted),
-                    )
-                }
-            }
-            is TrackUser -> Text(
-                text = entry.text,
-                style = TextStyle(fontSize = Fsz.body, color = t.l1Info),
-                modifier = Modifier
-                    .background(t.l1Info.copy(alpha = 0.08f), RoundedCornerShape(t.cardRadius.dp))
-                    .padding(8.dp),
-            )
-            is goodhub.core.track.TrackCall -> Text(
-                text = "⚙ ${entry.tool} · ${entry.phase.name}" +
-                    (entry.preview.takeIf { it.isNotEmpty() }?.let { " — $it" } ?: ""),
-                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.telemetry),
-            )
-            is TrackNote -> Text(
-                text = (if (entry.danger) "‼ " else "") + entry.text,
-                style = TextStyle(
-                    fontSize = Fsz.note,
-                    color = if (entry.danger) t.danger else t.terminalMuted,
-                ),
-            )
-            is TrackError -> Column {
-                Text(text = entry.title, style = TextStyle(fontWeight = FontWeight.SemiBold, color = t.danger))
-                Text(text = entry.advice, style = TextStyle(fontSize = Fsz.note))
-            }
-            is TrackPlanResult -> TaskResultCard(record = entry.record)
-            is TrackPlanConfirm -> Text(
-                text = "⚠ 任务计划确认卡（交互接线归聊天批⑥）",
-                style = TextStyle(fontSize = Fsz.note, color = t.l2Warn),
-            )
-            is TrackConfirm -> Text(
-                text = "⚠ L2 确认卡：${entry.pending.toolName}（交互接线归聊天批⑥）",
-                style = TextStyle(fontSize = Fsz.note, color = t.l2Warn),
-            )
-            is TrackBreaker -> Text(
-                text = "‼ 熔断/步数墙卡（交互接线归聊天批⑥）",
-                style = TextStyle(fontSize = Fsz.note, color = t.danger),
-            )
-            is TrackFence -> Text(
-                text = "‼ 围栏拦截卡（交互接线归聊天批⑥）",
-                style = TextStyle(fontSize = Fsz.note, color = t.danger),
-            )
-            is TrackElicitation -> Text(
-                text = "❓ ${entry.request.message}",
-                style = TextStyle(fontSize = Fsz.note),
-            )
-            is TrackMemoryCapsule -> Text(
-                text = "⚡ 已记录 ${entry.key}=${entry.value}" + if (entry.undone) "（已撤销）" else "",
-                style = TextStyle(fontSize = Fsz.micro, color = t.terminalMuted),
-            )
-            is TrackGuide -> Text(
-                text = "${entry.text}（${entry.actionLabel}）",
-                style = TextStyle(fontSize = Fsz.note, color = t.l1Info),
-            )
-            is TrackContextAttribution -> Text(
-                text = "≡ 本轮携带 ${entry.memories.size} 条记忆 · ${entry.services.size} 个服务" +
-                    (if (entry.droppedCount > 0) " · 截断 ${entry.droppedCount} 条" else ""),
-                style = TextStyle(fontSize = Fsz.micro, color = t.terminalMuted),
-            )
-        }
-    }
-}

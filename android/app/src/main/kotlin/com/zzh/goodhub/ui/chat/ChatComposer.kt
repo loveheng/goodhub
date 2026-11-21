@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -116,12 +118,15 @@ fun ChatComposer(
                     }
                 }
                 if (onPickResource != null) {
+                    // §4.4 触控热区：minimumInteractiveComponentSize 补足 ≥44dp，
+                    // 视觉字号不变（透明热区扩展）。
                     Text(
                         text = "附加资源…",
                         style = TextStyle(fontSize = Fsz.micro, color = t.l1Info),
                         modifier = Modifier
                             .clickable { onPickResource() }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .minimumInteractiveComponentSize()
+                            .padding(horizontal = 8.dp),
                     )
                 }
             }
@@ -141,7 +146,9 @@ fun ChatComposer(
             TextField(
                 value = input,
                 onValueChange = onInputChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused },
                 placeholder = {
                     Text(
                         text = if (running) {
@@ -281,13 +288,14 @@ private fun ResourceChip(name: String, onDelete: () -> Unit) {
             style = TextStyle(fontSize = Fsz.telemetry),
             modifier = Modifier.width(132.dp),
         )
-        // 长按移除（盘点 2026-11-06 #12）：原删除钮低于 44dp 红线且易误触。
+        // 点「×」移除（盘点 2026-11-06 #12）：热区经 minimumInteractiveComponentSize
+        // 补足 ≥44dp（§4.4），视觉不变。
         Text(
             text = "×",
             style = TextStyle(fontSize = Fsz.note, color = t.terminalMuted),
             modifier = Modifier
                 .clickable { onDelete() }
-                .padding(8.dp),
+                .minimumInteractiveComponentSize(),
         )
     }
 }

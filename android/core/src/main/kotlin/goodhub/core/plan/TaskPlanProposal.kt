@@ -26,7 +26,11 @@ data class PlanProposalStep(
  * 回 isError 引导（校验层拒绝、不弹卡）。
  */
 class PlanProposal(val goal: String, val steps: List<PlanProposalStep>) {
+
     companion object {
+        /** 工具契约名（单源；DeviceToolFaceAllow 白名单引用——禁再手抄字面量）。 */
+        const val TOOL_NAME = "propose_task_plan"
+
         /** 严格解析：任一步骤缺字段/类型不符即整体畸形返 null（禁 dynamic 渗漏）。 */
         fun fromArgumentsJson(raw: String): PlanProposal? {
             val decoded = try {

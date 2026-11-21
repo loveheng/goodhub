@@ -50,10 +50,27 @@ class ChatRunEngineAdapter(
         transcript.add(UserMessage(userPrompt))
     }
 
-    /** tool 结果回填（桥面 LoopToolCallFinished 映射时调用：配对语义）。 */
+    /** tool 结果回填（Loop 轮内 onToolResult 即时调用：配对语义）。
+     *  入轨顺序铁律：Assistant(toolCalls) 必须先于 ToolResult——轮内执行点早于下一轮
+     *  round() 的 flush，故此处先冲刷 pendingToolCalls 再补 ToolResult，防乱序被
+     *  云端 API 拒收/忽略（2026-11-21 验收③实锤：ToolResult 先置 = 模型看不到结果）。 */
     fun appendToolResult(call: ToolCall, result: goodhub.core.loop.ToolResult) {
-        // Assistant(toolCalls) 已在 round 内聚合 toolCalls 时入轨；此处补 ToolResult。
+        if (pendingToolCalls.isNotEmpty()) {
+            flushPendingToolCalls()
+        }
         transcript.add(ToolResultMessage(toolCallId = call.id, content = result.content, isError = result.isError))
+    }
+
+    private fun flushPendingToolCalls() {
+        transcript.add(
+            AssistantMessage(
+                content = null,
+                toolCalls = pendingToolCalls.map {
+                    goodhub.core.tool.AssembledToolCall(it.id, it.name, it.argumentsJson.toString())
+                },
+            ),
+        )
+        pendingToolCalls.clear()
     }
 
     /** 本轮聚合中的 toolCalls（send 前入 Assistant 消息）。 */
@@ -63,17 +80,10 @@ class ChatRunEngineAdapter(
 
     override fun round(round: Int): List<EngineEvent> {
         val events = mutableListOf<EngineEvent>()
-        // 上轮聚合的 toolCalls 先入 Assistant（配对前提：Assistant(tool_calls) → ToolResult*）。
+        // 上轮聚合的 toolCalls 先入 Assistant（配对前提：Assistant(tool_calls) → ToolResult*）；
+        // 正常已在 appendToolResult 轮内冲刷，此处兜底纯工具轮无结果的残队。
         if (pendingToolCalls.isNotEmpty()) {
-            transcript.add(
-                AssistantMessage(
-                    content = null,
-                    toolCalls = pendingToolCalls.map {
-                        goodhub.core.tool.AssembledToolCall(it.id, it.name, it.argumentsJson.toString())
-                    },
-                ),
-            )
-            pendingToolCalls.clear()
+            flushPendingToolCalls()
         }
         val stream = engineFace.send(CloudChatRequest(messages = transcript.toList(), tools = tools))
         var textBuffer = StringBuilder()

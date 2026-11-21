@@ -43,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,7 +111,7 @@ fun ConversationDrawer(
         ) {
             Text(
                 text = "会话",
-                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.body, color = t.terminalMuted),
+                style = TextStyle(fontSize = Fsz.body, fontWeight = FontWeight.SemiBold, color = t.terminalMuted),
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onNew) {
@@ -125,8 +124,8 @@ fun ConversationDrawer(
             value = query,
             onValueChange = { query = it },
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth(),
-            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.telemetry),
-            placeholder = { Text("搜索会话标题…", fontSize = Fsz.telemetry) },
+            textStyle = TextStyle(fontSize = Fsz.note),
+            placeholder = { Text("搜索会话标题…", fontSize = Fsz.note) },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
@@ -282,7 +281,7 @@ private fun androidx.compose.foundation.layout.RowScope.DrawerUtilityItem(
             text = label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.microSm, color = t.terminalMuted),
+            style = TextStyle(fontSize = Fsz.microSm, color = t.terminalMuted),
         )
     }
 }

@@ -43,6 +43,11 @@ last-merge: 2026-11-20
 - 标记结算：全仓 16 处 DEGRADE 均为带日志 fail-safe 降级（McpAssemblyCore×4/RouteProbes×4/OnDeviceChatPromptBuilder/MemoryStoreBridge rotate 等），定性=(风险)观察项随运行数据复评，无 UNCERTAIN 存量
 - 风险观察（G2 转办三项随运行复评）：ref-store spilled / geniex create 不可取消 / LiteRT responseFormat 实证
 
+- 真机验收三面批（2026-11-21，PLQ110 / 4021 debug 包 / debug-bridge 驱动）：**面① 绑定弹层三态写回 PASS**（SessionContextSheet 公共✓ / id=拾光·Dummy（「已锁定」行 + composer 状态带两处写回一致）/ 显式公共三态全验，含 4020 旧包面板假死→重装 4021 复验）；**面② 远程端点全链 BLOCKED-缺陷**：节点面板「添加服务」点击后 addingEp=true 只隐藏按钮不渲染任何表单——ServerEndpointForm 全仓无实现（NodesSection.kt 仅占位注释），添加→探活→工具调用链在 UI 入口即断，须先补表单；**面③ sampling 反向应答 HALF-缺陷**：dummy 插件 reverseDemo 反向帧发射 + 工具收尾 ok（[AUDIT] local-plugin tool=reverseDemo ok=true），但模型侧未收到工具结果（回复「没有收到返回结果」，既非 sampling result 也非 reverse failed 文案）——**异步工具结果回灌 AgentLoop 存在断点**，待排查 LocalToolChain/ChatRunExecutorFactory 异步 complete→结果帧链
+- 环境备忘（验收批）：4020 旧包节点面板卡「读取节点目录…」假死（source null 静默 return 无超时无错误态——initNodes 的 `if (source == null) return@launch` 吞掉失败面，属诚实降级无提示的 UX 债）；ui-tree 对 ModalBottomSheet 弹层节点捕获不全，弹层验收须 adb 截图对账；dbg set_text 参数名=value（text 是定位锚）
+
+- 回灌断点修复批（2026-11-21，验收③收口）：真机复验抓到**双根因**——①回灌时序：AgentLoop 同步多轮下 `appendToolResult` 原挂在 `run()` 返回后的事件重放里（ChatRunBridge.apply），中间轮 `send` 前 transcript 缺 ToolResult；②入轨顺序：轮内回填又早于 `Assistant(toolCalls)` 的 flush（flush 在下一轮 round() 开头），ToolResult 先置 = 云端 API 语义非法序，模型照样看不到。修法三层：AgentLoop 增 `onToolResult` 轮内回调（带 breaker 回填终态，向量钉 AgentLoopToolResultCallbackTest 3 例）/ ChatRunExecutorFactory 接线 / ChatRunEngineAdapter.appendToolResult 先冲刷 pendingToolCalls 再补 ToolResult；桥面重放只管 UI 轨道与账本。**顺手修**：AstJson.decodeItem `done` 字段 `as Boolean` 硬转换 CCE 崩聊天页（流式分帧非布尔形状）→ `as? Boolean` 安全降级。真机复验全绿：reverseDemo 反向帧→宿主 GLM 应答→模型转述「反向请求闭环完成🟩」；:app+:core 全量测试绿。**面②（ServerEndpointForm 表单缺失）仍挂账待补**——补齐后远程端点全链才可验，之后开 ai/complete 移植批
+
 ## 断点
-- [断点] 下一步：等待拆解
+- [断点] 下一步：面② ServerEndpointForm 已收口（编译+全量单测绿，待真机验收远程端点全链）。下一步：开 ai/complete 移植批（completeCore 统一受理链）；遗留：tools_list_changed 下行（跨仓）+ McpConnectionCore 健康调度 + HttpTransportMirror.close 占位（随 OkHttp）；改动未提交待用户指令
 - [G2 签字] 2026-11-19 用户签字通过（机械判据四项全绿：测试/向量集 + UNCERTAIN 清零 + 像素基线同态对比四屏 ≤0.42%、drawer/settings 超标项掩码定性为内容态差异 + release(4018) 冒烟 FATAL=0）。**Dart 绝对只读单向阀自此生效**：lib/ 冻结为只读参考面，混态不对外发布；后续走 P4（只发布规范级）/P5 收口

@@ -51,8 +51,13 @@ object ChatRunExecutorFactory {
         onNotice: ((ToolNotice) -> Unit)? = null,
         /** 中止联动钩子（余项接线批：abort → :engine cancelActive 链；null = 仅 Loop 中止）。 */
         onAbort: (() -> Unit)? = null,
+        /** 插件运行时（挂载批：每次 Run 消费挂载快照重建链——挂载/摘除/开关下次 Run 生效）。 */
+        pluginRuntime: com.zzh.goodhub.mcpbridge.LocalPluginRuntime? = null,
+        /** 会话绑定三态读取（会话接线批：会话 activePrivateServerId 原值——null=未绑定回退钉选 / ""=显式公共 / id=绑定）。 */
+        sessionBinding: () -> String? = { null },
+        /** 远程端点运行时（接线③：快照与本地插件合并消费——挂载/卸载下次 Run 生效）。 */
+        remoteRuntime: com.zzh.goodhub.mcpbridge.RemoteServerRuntime? = null,
     ): ChatRunExecutor {
-        val chainExecutor = buildGuardedChain(gateDelegate, memoryStore, onNotice)
         return object : ChatRunExecutor {
             private val adapterRef = arrayOfNulls<ChatRunEngineAdapter>(1)
             private val loopRef = arrayOfNulls<AgentLoop>(1)
@@ -62,9 +67,18 @@ object ChatRunExecutorFactory {
                 userPrompt: String,
                 sink: ChatStatusController,
             ): List<AgentLoopEvent> {
+                // 每 Run 消费挂载快照（旧 Dart assemble per-Run 同构；快照内 Run 稳定）。
+                val snapshot = com.zzh.goodhub.mcpbridge.RemoteServerRuntime.merge(
+                    pluginRuntime?.snapshot(),
+                    remoteRuntime?.snapshot(),
+                )
+                val chainExecutor = buildGuardedChain(
+                    gateDelegate, memoryStore, onNotice, snapshot, sessionBinding(),
+                )
                 val adapter = ChatRunEngineAdapter(
                     engineFace = engineFace,
-                    tools = if (memoryStore != null) memoryToolSchemas() else emptyList(),
+                    tools = (if (memoryStore != null) memoryToolSchemas() else emptyList()) +
+                        snapshotToolSchemas(snapshot),
                     systemPrompt = systemPrompt,
                     userPrompt = userPrompt,
                 )
@@ -79,6 +93,9 @@ object ChatRunExecutorFactory {
                         )
                         ToolResult(content = r.content, isError = r.isError)
                     },
+                    // 轮内即时回填（2026-11-21 验收③修）：ToolResult 必须在下一轮 send 前
+                    // 入 transcript——等 run 返回后重放事件再补挂会缺中间轮结果。
+                    onToolResult = { call, result -> adapter.appendToolResult(call, result) },
                 )
                 loopRef[0] = loop
                 return loop.run(systemPrompt, userPrompt)
@@ -101,19 +118,36 @@ object ChatRunExecutorFactory {
 
     /**
      * Guarded 链装配（链路序唯一 owner = composeLocalToolChain，禁调用点手工包裹）。
-     * 服务连接面当前为空（插件挂载随 mcpbridge 装配批接线）；ToolRouter 空面兜底 =
-     * 前缀工具显式拒绝（话术带自纠指引）。
+     * 插件面经 [pluginSnapshot] 消费运行时快照（单一 owner = LocalPluginRuntime，
+     * 禁消费点就地构造连接）：faces 入 ToolRouter、connections 入 Guarded 层、
+     * summaries 入 DiscoveryExecutor；本地插件全部进 privateServerIds（私有≠免
+     * 隔离，单槽门控），公共服务（无）默认全激活；钉选默认私有 = 会话绑定。
      */
     /** internal = 向量测试可见（链路序与 L2 裁决先于执行断言面）。 */
     internal fun buildGuardedChain(
         gateDelegate: GateDelegate?,
         memoryStore: MemoryStoreMirror?,
         onNotice: ((ToolNotice) -> Unit)?,
+        pluginSnapshot: com.zzh.goodhub.mcpbridge.LocalPluginRuntime.Snapshot? = null,
+        /** 会话绑定三态原值（null=未绑定回退钉选 / ""=显式公共 / id=会话覆盖钉选）。 */
+        sessionBound: String? = null,
     ): ToolExecutor {
-        val router = goodhub.core.tool.ToolRouter(emptyMap())
+        val router = goodhub.core.tool.ToolRouter(
+            pluginSnapshot?.faces ?: emptyMap(),
+            privateServerIds = pluginSnapshot?.privateServerIds ?: emptySet(),
+        )
+        // 默认激活全部非私有服务（§1.6 常驻口径；本地插件走私有单槽门控）。
+        router.activatedServers.addAll(router.serverIds.filter { it !in router.privateServerIds })
+        // 会话绑定三态合并（Dart ConversationSession 语义镜像）：
+        // 显式公共（""）→ 解除私有槽；会话绑定（id）→ 覆盖钉选；未绑定（null）→ 钉选回退。
+        router.activePrivateServerId = when {
+            sessionBound == null -> pluginSnapshot?.defaultPrivateId
+            sessionBound.isEmpty() -> null
+            else -> sessionBound
+        }
         val gatewayRef = arrayOfNulls<PermissionGateway>(1)
-        val chain = composeLocalToolChain(
-            connections = emptyMap(),
+        val chain = com.zzh.goodhub.mcpbridge.composeLocalToolChain(
+            connections = pluginSnapshot?.connections ?: emptyMap(),
             router = router,
             // Skill 覆写面 / $ref 注水面未随收口批接线：直通层占位（挂位已留）。
             skillActivation = ToolExecutorLayer { inner -> inner },
@@ -127,11 +161,60 @@ object ChatRunExecutorFactory {
             } else {
                 ToolExecutorLayer { inner -> inner }
             },
+            serverSummaries = pluginSnapshot?.summaries ?: emptyMap(),
         )
-        // 注解目录（classify 裁决源）：本地记忆工具族 hints（Dart memory_tool_executor
-        // 声明口径镜像——update_memory 写操作 → L2 确认卡；query_memory 只读 → L1）。
-        gatewayRef[0]?.loadCatalog(memoryCatalog())
+        // 注解目录（classify 裁决源）：本地记忆工具族 hints + 插件工具 annotations
+        // 原文（前缀名对齐调用面——readOnlyHint=false 写操作 → L2 确认卡）。
+        gatewayRef[0]?.loadCatalog(memoryCatalog() + pluginCatalog(pluginSnapshot))
         return chain.executor
+    }
+
+    /** 插件工具注解目录（前缀名 → annotations 原文；网关 classify 裁决源）。 */
+    private fun pluginCatalog(
+        snapshot: com.zzh.goodhub.mcpbridge.LocalPluginRuntime.Snapshot?,
+    ): List<CatalogEntry> {
+        snapshot ?: return emptyList()
+        return snapshot.faces.flatMap { (sid, face) ->
+            face.cachedSchemas.map { s ->
+                object : CatalogEntry {
+                    override val name = goodhub.core.tool.ToolRouter.prefixed(sid, s.name)
+                    override val annotations = s.annotations
+                }
+            }
+        }
+    }
+
+    /** 插件工具 → 引擎声明面（前缀名 + inputSchema 反序列化；G5 规范序列化由 schema 层承载）。 */
+    fun snapshotToolSchemas(
+        snapshot: com.zzh.goodhub.mcpbridge.LocalPluginRuntime.Snapshot?,
+    ): List<CloudToolSchema> {
+        snapshot ?: return emptyList()
+        val gson = com.google.gson.Gson()
+        return snapshot.faces.flatMap { (sid, face) ->
+            face.cachedSchemas.map { s ->
+                CloudToolSchema(
+                    name = goodhub.core.tool.ToolRouter.prefixed(sid, s.name),
+                    description = s.description,
+                    parametersSchema = s.parametersSchema?.let {
+                        runCatching { @Suppress("UNCHECKED_CAST") gson.fromJson<Map<String, Any?>>(it, MutableMap::class.java) }.getOrNull()
+                    } ?: emptyMap(),
+                )
+            }
+        }
+    }
+
+    /** PC 网关 tools/list 投影（海关 F1.9：只回 shared；前缀名 + inputSchema）。 */
+    fun gatewayToolSchemas(
+        snapshot: com.zzh.goodhub.mcpbridge.LocalPluginRuntime.Snapshot?,
+    ): List<goodhub.core.tool.ToolSchemaMirror> {
+        snapshot ?: return emptyList()
+        return snapshot.faces.flatMap { (sid, face) ->
+            face.cachedSchemas
+                .filter { it.visibility == "shared" }
+                .map { s ->
+                    s.copy(name = goodhub.core.tool.ToolRouter.prefixed(sid, s.name))
+                }
+        }
     }
 
     /** 记忆工具注解目录（CatalogEntry 最小面）。 */

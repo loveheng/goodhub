@@ -81,24 +81,173 @@ class NativeShellActivity : ComponentActivity() {
         com.zzh.goodhub.debug.DebugFacts.engineResident = {
             com.zzh.goodhub.engine.EngineClient.engineControl?.checkSession() != null
         }
-        val chatSource = buildChatSource(consentController, taskLedger, modelsRoot)
+        // 本地插件运行时（插件挂载批）：发现→信任/开关闸门→Binder 挂载池单一 owner；
+        // 聊天 Run / PC 网关经 snapshot() 只读快照消费，禁就地构造连接池。
+        // 私有单槽门控（私有≠免隔离）：插件全部 privateServerIds，须 use_server 占槽。
+        val pluginPrefs = object : com.zzh.goodhub.mcpbridge.SharedPreferencesMirror {
+            private val sp = getSharedPreferences("goodhub_plugins", Context.MODE_PRIVATE)
+            override fun getString(key: String): String? = sp.getString(key, null)
+            override fun putString(key: String, value: String) {
+                sp.edit().putString(key, value).apply()
+            }
+            override fun remove(key: String) {
+                sp.edit().remove(key).apply()
+            }
+        }
+        val pluginScanner = com.zzh.goodhub.mcpbridge.LocalPluginScanner(applicationContext)
+        // sampling 反向推理供给（反向 sampling 接线批）：D3 临时会话语义 + per-server
+        // 滑动窗口配额（内存态重启清零——D3 防滥用口径，挂载批遗留①收口）。completeCore
+        // 统一受理链（ai/complete 原语、per-caller 档案、死亡打断）归 ai-capability-export
+        // 移植批——当前 D2 引擎直连路径（Dart 过渡期同构，生产装配禁长期双路径钉住）。
+        val samplingQuota = goodhub.core.mcp.SamplingQuota()
+        // ai/complete 统一受理链（ai-capability-export 移植批）：sampling/ai 共享
+        // 云腿（byokEngineFace 动态读面单源）+ K22 配额 + ai/cancel/抢占/死亡在途表；
+        // 端侧腿 / 多帧 _async / 档案违规面挂账（AiCompleteCore 类头注 v1 范围）。
+        goodhub.core.ai.AiCompleteService.configure(
+            onDevice = null, // 端侧腿挂账：:engine 单发口接线批（装配即路由回云，D1 设备主裁决缺省）
+            cloudEngine = object : goodhub.core.mcp.SamplingEngine {
+                override val name: String get() = "goodhub-cloud"
+                override fun sendText(messages: List<goodhub.core.mcp.ChatMessageData>, maxTokens: Int): List<String> {
+                    val face = byokEngineFace()
+                        ?: throw goodhub.core.mcp.McpRpcException(
+                            goodhub.core.ai.AiWire.FAILURE_RPC_CODE,
+                            "宿主云端推理未装配（BYOK 未配置）",
+                            com.google.gson.JsonObject().apply {
+                                addProperty("status", goodhub.core.ai.AiWire.FAIL_HOST_OFFLINE)
+                            },
+                        )
+                    return com.zzh.goodhub.mcpbridge.CloudSamplingEngineFace(face).sendText(messages, maxTokens)
+                }
+            },
+            quota = goodhub.core.runtime.SupplyQuota(),
+        )
+        val samplingHandlerOf: (String) -> goodhub.core.mcp.SamplingRequestHandler? = { serverKey ->
+            val sampling = byokEngineFace()?.let {
+                goodhub.core.mcp.samplingRequestHandler(
+                    com.zzh.goodhub.mcpbridge.CloudSamplingEngineFace(it),
+                    samplingQuota,
+                    serverKey,
+                )
+            }
+            goodhub.core.mcp.SamplingRequestHandler { method, params ->
+                val ai = goodhub.core.ai.AiCompleteService.instance.accept(method, params, serverKey)
+                when {
+                    ai != null -> ai
+                    sampling != null -> sampling.handle(method, params)
+                    else -> throw goodhub.core.mcp.McpRpcException(-32601, "宿主未启用反向请求处理: $method")
+                }
+            }
+        }
+        val pluginRuntime = com.zzh.goodhub.mcpbridge.LocalPluginRuntime(
+            scanner = pluginScanner,
+            trust = com.zzh.goodhub.mcpbridge.PluginTrustStore(pluginPrefs),
+            switches = com.zzh.goodhub.mcpbridge.PluginSwitchStore(pluginPrefs),
+            clientFactory = com.zzh.goodhub.mcpbridge.LocalPluginClientFactory.binder(
+                applicationContext,
+                reverseHandlerOf = { info -> samplingHandlerOf(info.serverId) },
+                callerDiedOf = { serverId -> goodhub.core.ai.AiCompleteService.instance.callerDied(serverId) },
+            ),
+            samplingHandlerOf = samplingHandlerOf,
+            defaultPrivateIdProvider = {
+                getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                    .getString("default.private.server", null)
+            },
+            faceAudit = { tool, ok, error ->
+                System.out.println("[AUDIT] local-plugin tool=$tool ok=$ok${error?.let { " err=$it" } ?: ""}")
+            },
+            notifier = { msg, danger ->
+                if (danger) System.err.println("[DEGRADE] plugin-mount: $msg")
+                else System.out.println("[plugin-mount] $msg")
+            },
+        )
+        // 钉选默认私有服务读取（资源中心页同键单源；null = 未钉选走纯公共回退）。
+        val localPluginsSource = com.zzh.goodhub.mcpbridge.LocalPluginsSourceBridge(
+            scanFace = { pluginScanner.scan() },
+            trust = com.zzh.goodhub.mcpbridge.PluginTrustStore(pluginPrefs),
+            switches = com.zzh.goodhub.mcpbridge.PluginSwitchStore(pluginPrefs),
+            onWrite = { pluginRuntime.refresh() },
+        )
+        // 启动挂载走后台线程（binder 冷启动 + 协商阻塞语义，禁占主线程）；
+        // 挂载完变更时钟递增驱动 UI 重扫 + 装配消费换代。
+        Thread {
+            runCatching { pluginRuntime.remountAll() }
+                .onFailure { System.err.println("[DEGRADE] plugin initial mount: $it") }
+        }.start()
+        pluginRuntime.registerPackageWatcher(applicationContext)
+        // 远程端点运行时（接线③）：mcp_servers.json 目录 + 常驻池同构形态——
+        // 钉选同键单源（default.private.server，与本地插件段共用）。
+        val remoteStore = com.zzh.goodhub.mcpbridge.ServerEndpointStoreBridge(
+            file = java.io.File(filesDir, "mcp_servers.json"),
+            secure = secureMirror(),
+        )
+        val remoteRuntime = com.zzh.goodhub.mcpbridge.RemoteServerRuntime(
+            store = remoteStore,
+            clientFactory = { endpoint, apiKey ->
+                goodhub.core.mcp.McpClientCore(
+                    com.zzh.goodhub.mcpbridge.HttpTransportMirror(endpoint, apiKey),
+                )
+            },
+            defaultPrivateIdProvider = {
+                getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                    .getString("default.private.server", null)
+            },
+            faceAudit = { tool, ok, error ->
+                System.out.println("[AUDIT] remote-server tool=$tool ok=$ok${error?.let { " err=$it" } ?: ""}")
+            },
+            samplingHandlerOf = samplingHandlerOf,
+            notifier = { msg, danger ->
+                if (danger) System.err.println("[DEGRADE] remote-mount: $msg")
+                else System.out.println("[remote-mount] $msg")
+            },
+        )
+        val nodesSource = com.zzh.goodhub.mcpbridge.NodesSourceBridge(
+            store = remoteStore,
+            runtime = remoteRuntime,
+            prober = com.zzh.goodhub.mcpbridge.NodesSourceBridge.prober(),
+        )
+        Thread {
+            runCatching { remoteRuntime.refresh() }
+                .onFailure { System.err.println("[DEGRADE] remote initial mount: $it") }
+        }.start()
+        val chatSource = buildChatSource(consentController, taskLedger, modelsRoot, pluginRuntime, remoteRuntime)
         val taskLedgerAdapter = com.zzh.goodhub.ui.pages.TaskLedgerUiSourceBridge(taskLedger)
         // PC 网关服务面（网关D）：Guarded 链复用（PC 路恒全屏呼叫——foreground=false），
         // 出站 PiiFence 遮蔽 + ops.log 审计（server=pc-gateway，沙盒记忆同目录）。
         val gatewayMemoryStore = com.zzh.goodhub.mcpbridge.MemoryStoreBridge(
             dir = java.io.File(filesDir, "sandbox-memory"),
         )
+        val gatewayGate = com.zzh.goodhub.chat.AppGateDelegate(
+            context = applicationContext,
+            controller = null,
+            foreground = { false },
+        )
         val gatewayServer = com.zzh.goodhub.mcpbridge.GatewayServer(
             executor = com.zzh.goodhub.chat.ChatRunExecutorFactory.buildGuardedChain(
-                gateDelegate = com.zzh.goodhub.chat.AppGateDelegate(
-                    context = applicationContext,
-                    controller = null,
-                    foreground = { false },
-                ),
+                gateDelegate = gatewayGate,
                 memoryStore = gatewayMemoryStore,
                 onNotice = null,
             ),
             audit = { tool, ok, error -> gatewayMemoryStore.audit("pc-gateway", tool, ok, error) },
+            // 插件挂载批 + 接线③：每请求消费合并快照（本地插件 + 远程端点，换代即生效）。
+            executorProvider = {
+                com.zzh.goodhub.chat.ChatRunExecutorFactory.buildGuardedChain(
+                    gateDelegate = gatewayGate,
+                    memoryStore = gatewayMemoryStore,
+                    onNotice = null,
+                    pluginSnapshot = com.zzh.goodhub.mcpbridge.RemoteServerRuntime.merge(
+                        pluginRuntime.snapshot(),
+                        remoteRuntime.snapshot(),
+                    ),
+                )
+            },
+            toolsProvider = {
+                com.zzh.goodhub.chat.ChatRunExecutorFactory.gatewayToolSchemas(
+                    com.zzh.goodhub.mcpbridge.RemoteServerRuntime.merge(
+                        pluginRuntime.snapshot(),
+                        remoteRuntime.snapshot(),
+                    ),
+                )
+            },
         )
         val composeView = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
@@ -121,8 +270,11 @@ class NativeShellActivity : ComponentActivity() {
                             cacheDir = java.io.File(filesDir, "exports"),
                         ),
                         // 更新页真数据源（保真B｜1c）：UpdateBridge 面 + PackageManager 版本读。
+                        // 缺省源 = BuildConfig.UPDATE_SOURCE_URL（dart-define 的 Gradle 等价，
+                        // 发布链 release-r2 注入；.env 键可覆写）。
                         updateSource = com.zzh.goodhub.ui.pages.UpdateServiceUiSourceBridge(
                             this@NativeShellActivity,
+                            defaultSourceUrl = BuildConfig.UPDATE_SOURCE_URL,
                             prefs = object : com.zzh.goodhub.mcpbridge.SharedPreferencesMirror {
                                 private val sp =
                                     getSharedPreferences("goodhub_updates", Context.MODE_PRIVATE)
@@ -204,6 +356,24 @@ class NativeShellActivity : ComponentActivity() {
                                 }
                             },
                         ),
+                        // 本地插件段真数据源（插件接线批）：发现 + 信任治理 + 挂载开关。
+                        localPluginsSource = localPluginsSource,
+                        // 本地插件变更时钟（挂载批）：挂载/摘除/治理写递增 → UI 重扫热刷新。
+                        localPluginsChanges = pluginRuntime.changesFlow,
+                        // 节点段真数据源（接线③）：远程端点目录 + 探活 + 开关挂载。
+                        nodesSource = nodesSource,
+                        // 聊天页绑定上下文热刷新时钟（会话接线批）：同源消费。
+                        chatPluginChanges = pluginRuntime.changesFlow,
+                        // 云端引擎段真数据源（会话接线批②）：BYOK 段读写 + 密钥安全存储。
+                        // 历史策略 prefs 域 = onDevicePrefs（收敛批：llm.history_policy.model.*
+                        // 键域端侧/云端共用一文件——与端侧段桥和运行面消费同源）。
+                        byokSource = com.zzh.goodhub.ui.pages.ByokUiSourceBridge(
+                            buildByokStore(),
+                            prefsReader = { key -> onDevicePrefs.getString(key, null) },
+                            prefsWriter = { key, value ->
+                                onDevicePrefs.edit().putString(key, value).apply()
+                            },
+                        ),
                         onFlash = { msg ->
                             // 跨页瞬态提示承载（验收缺口修补：原空实现吞降级提示）。
                             android.widget.Toast.makeText(
@@ -260,34 +430,98 @@ class NativeShellActivity : ComponentActivity() {
      * HybridEngineFace（探针→判定→冷装载→云腿/端腿分派）；BYOK profile 缺席且
      * .env 缺省缺 → null（页面降级提示，禁静默）。
      */
+    /** 远程端点令牌安全存储镜像（接线③：F1.12 密钥纪律——明文走安全面，JSON 只存 hasKey）。 */
+    private fun secureMirror(): com.zzh.goodhub.mcpbridge.SecureKeyValue =
+        object : com.zzh.goodhub.mcpbridge.SecureKeyValue {
+            private val sp =
+                getSharedPreferences("goodhub_secure", Context.MODE_PRIVATE)
+            override fun read(key: String): String? = sp.getString(key, null)
+            override fun write(key: String, value: String) {
+                sp.edit().putString(key, value).apply()
+            }
+            override fun delete(key: String) {
+                sp.edit().remove(key).apply()
+            }
+        }
+
+    /**
+     * 云路动态引擎面构造单源（反向 sampling 接线批提取，消第二副本）：每次 send
+     * 读 preferred profile 动态构造 BYOK 引擎（保真A｜2 语义随迁）；BYOK profile
+     * 缺席且 .env 缺省缺 → null（消费方降级，禁静默）。
+     */
+    private fun byokEngineFace(): com.zzh.goodhub.mcpbridge.CloudLlmEngineFace? {
+        val byok = buildByokStore()
+        val profiles = byok.load()
+        val preferredId = byok.preferredProfileId() ?: profiles.firstOrNull()?.id
+        val profile = profiles.firstOrNull { it.id == preferredId }
+        val apiKey = profile?.let { byok.apiKey(it.id) }
+        // 云端默认配置（用户拍板：云端用 .env 默认配置）——BYOK profile 缺席时
+        // 回退 BuildConfig 注入面（构建期从仓根 .env 注入 TEST_LLM_* 三键）。
+        val cloudProfile: ByokStoreBridge.ByokProfile =
+            profile?.let { p ->
+                ByokStoreBridge.ByokProfile(
+                    id = p.id, name = p.name, protocol = p.protocol,
+                    baseUrl = p.baseUrl, model = p.model,
+                )
+            } ?: BuildConfig.CLOUD_BASE_URL.takeIf { it.isNotEmpty() }?.let { baseUrl ->
+                ByokStoreBridge.ByokProfile(
+                    id = "env-default", name = "默认云端",
+                    protocol = ByokProtocol.openaiCompatible,
+                    baseUrl = baseUrl, model = BuildConfig.CLOUD_MODEL,
+                )
+            } ?: return null
+        val key = apiKey ?: BuildConfig.CLOUD_API_KEY
+        if (key.isEmpty()) return null
+        return object : com.zzh.goodhub.mcpbridge.CloudLlmEngineFace {
+            private fun current(): ByokCloudEngine {
+                val preferredId = byok.preferredProfileId()
+                val p = profiles.firstOrNull { it.id == preferredId } ?: cloudProfile
+                return ByokCloudEngine(p, byok.apiKey(p.id) ?: key)
+            }
+            override val name: String get() = current().name
+            override fun send(
+                request: goodhub.core.cloud.CloudChatRequest,
+                onActivity: (() -> Unit)?,
+            ): Sequence<goodhub.core.cloud.CloudStreamEvent> =
+                current().send(request, onActivity)
+        }
+    }
+
+    /** BYOK 配置仓构造单源（会话接线批②：聊天链与资源中心段共用同 prefs/secure 文件）。 */
+    private fun buildByokStore(): ByokStoreBridge {
+        val prefs = object : com.zzh.goodhub.mcpbridge.SharedPreferencesMirror {
+            private val sp = getSharedPreferences("goodhub_byok", Context.MODE_PRIVATE)
+            override fun getString(key: String): String? = sp.getString(key, null)
+            override fun putString(key: String, value: String) {
+                sp.edit().putString(key, value).apply()
+            }
+            override fun remove(key: String) {
+                sp.edit().remove(key).apply()
+            }
+        }
+        val secure = object : SecureKeyValue {
+            // 验证档：明文 prefs 承载（AM1 HMAC 口径生产实现接 Keystore，随收口批换装）。
+            private val sp = getSharedPreferences("goodhub_byok_secure", Context.MODE_PRIVATE)
+            override fun read(key: String): String? = sp.getString(key, null)
+            override fun write(key: String, value: String) {
+                sp.edit().putString(key, value).apply()
+            }
+            override fun delete(key: String) {
+                sp.edit().remove(key).apply()
+            }
+        }
+        return ByokStoreBridge(prefs, secure)
+    }
+
     private fun buildChatSource(
         consentController: com.zzh.goodhub.ui.chat.GatewayConsentController,
         taskLedger: com.zzh.goodhub.mcpbridge.TaskLedgerStore,
         modelsRoot: java.io.File,
+        pluginRuntime: com.zzh.goodhub.mcpbridge.LocalPluginRuntime? = null,
+        remoteRuntime: com.zzh.goodhub.mcpbridge.RemoteServerRuntime? = null,
     ): ChatPageUiSource? {
         return try {
-            val prefs = object : com.zzh.goodhub.mcpbridge.SharedPreferencesMirror {
-                private val sp = getSharedPreferences("goodhub_byok", Context.MODE_PRIVATE)
-                override fun getString(key: String): String? = sp.getString(key, null)
-                override fun putString(key: String, value: String) {
-                    sp.edit().putString(key, value).apply()
-                }
-                override fun remove(key: String) {
-                    sp.edit().remove(key).apply()
-                }
-            }
-            val secure = object : SecureKeyValue {
-                // 验证档：明文 prefs 承载（AM1 HMAC 口径生产实现接 Keystore，随收口批换装）。
-                private val sp = getSharedPreferences("goodhub_byok_secure", Context.MODE_PRIVATE)
-                override fun read(key: String): String? = sp.getString(key, null)
-                override fun write(key: String, value: String) {
-                    sp.edit().putString(key, value).apply()
-                }
-                override fun delete(key: String) {
-                    sp.edit().remove(key).apply()
-                }
-            }
-            val byok = ByokStoreBridge(prefs, secure)
+            val byok = buildByokStore()
             val profiles = byok.load()
             val preferredId = byok.preferredProfileId() ?: profiles.firstOrNull()?.id
             val profile = profiles.firstOrNull { it.id == preferredId }
@@ -327,21 +561,9 @@ class NativeShellActivity : ComponentActivity() {
             val memoryStore = com.zzh.goodhub.mcpbridge.MemoryStoreBridge(
                 dir = java.io.File(filesDir, "sandbox-memory"),
             )
-            // 云路动态装配面（保真A｜2 语义随迁）：每次 send 读 preferred profile
-            // 动态构造 BYOK 引擎（ModelPickerSheet 选中即落盘，下一请求即用新引擎）。
-            val cloudFace = object : com.zzh.goodhub.mcpbridge.CloudLlmEngineFace {
-                private fun current(): ByokCloudEngine {
-                    val preferredId = byok.preferredProfileId()
-                    val p = profiles.firstOrNull { it.id == preferredId } ?: cloudProfile!!
-                    return ByokCloudEngine(p, byok.apiKey(p.id) ?: key)
-                }
-                override val name: String get() = current().name
-                override fun send(
-                    request: goodhub.core.cloud.CloudChatRequest,
-                    onActivity: (() -> Unit)?,
-                ): Sequence<goodhub.core.cloud.CloudStreamEvent> =
-                    current().send(request, onActivity)
-            }
+            // 云路动态装配面（保真A｜2 语义随迁；反向 sampling 批提取为构造单源）：
+            // 每次 send 读 preferred profile 动态构造 BYOK 引擎。
+            val cloudFace = byokEngineFace() ?: return null
             // 端侧引擎面（引擎客户端接线批）：控制面经 EngineClient（bind 于 onCreate），
             // 模型解析 = 磁盘注册表 + 选择 prefs；事件回调挂/摘 = EngineClient 收口位。
             val deviceFace = com.zzh.goodhub.mcpbridge.EngineDeviceFace(
@@ -408,6 +630,11 @@ class NativeShellActivity : ComponentActivity() {
                 isForeground = {
                     (application as GoodhubApplication).resumedActivity != null
                 },
+                // 历史策略偏好读取（历史策略收敛批）：端侧腿 buildDevicePrompt 消费——
+                // 键域单源 llm.history_policy.model.*（与 OnDeviceModel 段桥同文件同键）。
+                historyPrefsReader = { key ->
+                    onDevicePrefs.getString(key, null)
+                },
                 // DispatchProfile 准入画像查表（余项接线批）：选中模型目录
                 // .admission.json 读回 + 驱动指纹比对——双坏画像查表即切云。
                 profileExcludedProbe = {
@@ -435,12 +662,23 @@ class NativeShellActivity : ComponentActivity() {
             // pendingLoad 预热消费钩子（余项接线批）：onStart 检测到未过期暂存
             // 标记时后台触发冷装载（enable 幂等——已驻留即零重载）。
             pendingLoadWarmup = { deviceFace.enable() }
+            // 会话持久化服务门面（保真A｜1）：生产目录 = filesDir（应用支持目录面），
+            // 每会话一 JSON + 配额账本；init 列会话 + 恢复配额。构建前置 = executor
+            // 会话绑定读取依赖（会话接线批）。
+            val sessionService = com.zzh.goodhub.chat.ChatSessionServiceKt(filesDir.absolutePath).apply { init() }
             val executor = ChatRunExecutorFactory.cloudDirect(
                 engineFace = hybridFace,
                 gateDelegate = gateDelegate,
                 memoryStore = memoryStore,
                 // abort → cancelActive 链（余项接线批）：用户中止同步打断端侧在途生成。
                 onAbort = { deviceFace.cancelActive() },
+                // 插件挂载批：每 Run 消费挂载快照（挂载/摘除/开关下次 Run 生效）。
+                pluginRuntime = pluginRuntime,
+                // 会话绑定三态（会话接线批）：每 Run 读会话 activePrivateServerId
+                // 原值——""=显式公共 / id=会话覆盖钉选 / null=钉选回退。
+                sessionBinding = { sessionService.session.activePrivateServerId },
+                // 接线③：远程端点快照合并消费（挂载/卸载下次 Run 生效）。
+                remoteRuntime = remoteRuntime,
             )
             // 模型面板数据（保真A｜2 云端真清单 + 引擎接线批端侧真清单/选择态）。
             val preferredNow = byok.preferredProfileId()?.let { id -> profiles.firstOrNull { it.id == id } }
@@ -469,11 +707,14 @@ class NativeShellActivity : ComponentActivity() {
             )
             // 会话持久化服务门面（保真A｜1）：生产目录 = filesDir（应用支持目录面），
             // 每会话一 JSON + 配额账本；init 列会话 + 恢复配额。
-            val sessionService = com.zzh.goodhub.chat.ChatSessionServiceKt(filesDir.absolutePath).apply { init() }
             ChatRunBridge(
                 executor = executor,
                 sessionService = sessionService,
                 taskLedger = taskLedger,
+                // 会话绑定投影源（会话接线批）：弹层选项/钉选默认读挂载快照。
+                pluginRuntime = pluginRuntime,
+                // 接线③：弹层远程端点选项投影源。
+                remoteRuntime = remoteRuntime,
                 modelSummary = modelSummary,
                 modelPickerData = modelPickerData,
                 onCloudEngineSelected = { id -> byok.setPreferredProfileId(id) },

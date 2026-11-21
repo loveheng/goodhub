@@ -69,11 +69,11 @@ interface OnDeviceModelUiSource {
     suspend fun sessionTicket(): SessionTicketUi?
 }
 
-/** 历史策略 id（与 Dart HistoryPolicyIds 同值）。 */
+/** 历史策略 id（Dart HistoryPolicyIds 值域单源对齐——下划线，mcpbridge 运行面同值）。 */
 object HistoryPolicyIds {
-    const val dropOldest = "dropOldest"
-    const val anchorRecent = "anchorRecent"
-    const val rollingSummary = "rollingSummary"
+    const val dropOldest = "drop_oldest"
+    const val anchorRecent = "anchor_recent"
+    const val rollingSummary = "rolling_summary"
     const val bare = "bare"
 
     fun label(id: String): String = when (id) {
@@ -91,8 +91,8 @@ object HistoryPolicyIds {
     fun isValid(id: String): Boolean = id in all
 }
 
-/** 历史策略默认（端侧默认 ①；与 Dart kDeviceDefaultPolicyId 同值）。 */
-const val DEVICE_DEFAULT_POLICY_ID = HistoryPolicyIds.dropOldest
+/** 端侧历史策略默认 = ⓪ 裸 prompt（Dart kDeviceDefaultPolicyId 用户拍板 2026-11-03 对位：复读触发器整根拔除）。 */
+const val DEVICE_DEFAULT_POLICY_ID = HistoryPolicyIds.bare
 
 /** 单模型导入流程注入位（流程走共享组件单源，禁复制）。 */
 var onDeviceModelImport: ((onFlash: (String) -> Unit, onImported: () -> Unit) -> Unit)? = null

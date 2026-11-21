@@ -88,6 +88,16 @@ fun GoodhubShell(
     onDeviceConfigSource: com.zzh.goodhub.ui.sections.OnDeviceConfigUiSource? = null,
     /** PC 网关段控制源透传（网关D：null = 网关段诚实降级态）。 */
     gatewayControlSource: com.zzh.goodhub.ui.sections.GatewayControlSource? = null,
+    /** 本地插件段真数据源透传（插件接线批：null = 发现面诚实降级态）。 */
+    localPluginsSource: com.zzh.goodhub.ui.sections.LocalPluginsUiSource? = null,
+    /** 节点段真数据源透传（接线③：null = 远程服务面诚实降级态）。 */
+    nodesSource: com.zzh.goodhub.ui.sections.NodesUiSource? = null,
+    /** 云端引擎段真数据源透传（会话接线批②：null = Tab2 诚实降级态）。 */
+    byokSource: com.zzh.goodhub.ui.sections.ByokUiSource? = null,
+    /** 本地插件变更时钟透传（挂载批：挂载/摘除/治理写递增 → 段重扫热刷新）。 */
+    localPluginsChanges: kotlinx.coroutines.flow.StateFlow<Int>? = null,
+    /** 聊天页插件变更时钟透传（会话接线批：绑定上下文/插件计数热刷新）。 */
+    chatPluginChanges: kotlinx.coroutines.flow.StateFlow<Int>? = null,
 ) {
     val t = LocalConsoleTokens.current
     val scope = rememberCoroutineScope()
@@ -195,7 +205,10 @@ fun GoodhubShell(
                         gatewaySource = gatewayControlSource,
                     )
                     ShellPage.RESOURCE_CENTER -> com.zzh.goodhub.ui.pages.ResourceCenterPage(
-                        onFlash, resourceSource, onDeviceModelsSource,
+                        onFlash, resourceSource, onDeviceModelsSource, localPluginsSource,
+                        localPluginsChanges = localPluginsChanges,
+                        byokSource = byokSource,
+                        nodesSource = nodesSource,
                     )
                     ShellPage.MEMORY_BOARD -> com.zzh.goodhub.ui.pages.MemoryBoardPage(memorySource, onFlash)
                     ShellPage.TASK_LEDGER -> com.zzh.goodhub.ui.pages.TaskLedgerPage(ledgerSource)
@@ -203,6 +216,7 @@ fun GoodhubShell(
                     null -> com.zzh.goodhub.ui.chat.ChatPage(
                         source = chatSource,
                         consentController = consentController,
+                        pluginChanges = chatPluginChanges,
                         onOpenPage = { page ->
                             push(
                                 when (page) {

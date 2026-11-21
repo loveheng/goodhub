@@ -119,7 +119,7 @@ object AstJson {
             lines = m.getJSONArray("lines").let { ls ->
                 (0 until ls.length()).map { decodeInlines(ls.getJSONArray(it)) }
             },
-            done = m.opt("done")?.let { it as Boolean },
+            done = m.opt("done")?.let { it as? Boolean },
         )
 
     private fun decodeInlines(list: JSONArray): List<InlineNode> =

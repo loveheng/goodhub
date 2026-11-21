@@ -75,6 +75,10 @@ class ChatRunBridge(
     override val onDeviceModelSelected: ((String) -> Unit)? = null,
     /** 任务账本存储（保真B｜1c 账本件：LoopToolCallFinished 记账；null = 不记）。 */
     private val taskLedger: com.zzh.goodhub.mcpbridge.TaskLedgerStore? = null,
+    /** 本地插件运行时（会话接线批：绑定上下文投影读快照——单一 owner 只读面）。 */
+    private val pluginRuntime: com.zzh.goodhub.mcpbridge.LocalPluginRuntime? = null,
+    /** 远程端点运行时（接线③：弹层 privEndpoints 选项投影源）。 */
+    private val remoteRuntime: com.zzh.goodhub.mcpbridge.RemoteServerRuntime? = null,
 ) : ChatPageUiSource {
 
     private val systemPrompt =
@@ -165,6 +169,43 @@ class ChatRunBridge(
 
     override suspend fun renameSession(id: String, title: String): Boolean =
         sessionService?.rename(id, title) ?: false
+
+    // —— 会话绑定面（会话接线批：挂载菜单弹层 + composer 状态带真数据）——
+
+    override suspend fun sessionBindContext(): SessionBindContextUi? {
+        val svc = sessionService ?: return null
+        val snapshot = pluginRuntime?.snapshot()
+        val summaries = snapshot?.summaries ?: emptyMap()
+        val titles = snapshot?.titles ?: emptyMap()
+        val remote = remoteRuntime?.snapshot()
+        return SessionBindContextUi(
+            bound = svc.session.activePrivateServerId,
+            plugins = summaries.map { (id, summary) ->
+                SessionBindOption(id = id, title = titles[id] ?: id, subtitle = summary)
+            },
+            remoteEndpoints = (remote?.summaries ?: emptyMap()).map { (id, summary) ->
+                SessionBindOption(
+                    id = id,
+                    title = remote?.titles?.get(id) ?: id,
+                    subtitle = summary,
+                )
+            },
+            defaultId = snapshot?.defaultPrivateId ?: remote?.defaultPrivateId,
+        )
+    }
+
+    override suspend fun bindSessionServer(
+        id: String?,
+        trackJson: List<Map<String, Any?>>,
+        draft: String?,
+    ): Boolean {
+        val svc = sessionService ?: return false
+        // 内核三态绑定（ConversationSession.bindPrivateServer 原值透传）+ 保底落盘
+        // （无当前会话 = 懒建前绑定：内核态即真相，persistIfAny 早退口径兜底）。
+        svc.session.bindPrivateServer(id)
+        svc.persistIfAny(trackJson, draft)
+        return true
+    }
 
     override fun send(prompt: String, sink: ChatStatusController) {
         val exec = executor ?: return
@@ -280,7 +321,6 @@ class ChatRunBridge(
 
     /** Loop 事件 → 轨道映射（保序铁律由 controller 内建：非文本入轨前先刷缓冲）。 */
     private fun apply(event: AgentLoopEvent, sink: ChatStatusController, filter: WorkspaceStreamFilter) {
-        val exec = executor ?: return
         when (event) {
             is LoopTextDelta -> sink.appendStreamText(event.text, runOf())
             is LoopToolCallStarted -> {
@@ -307,8 +347,9 @@ class ChatRunBridge(
                         reason = event.result.content.take(160),
                     ),
                 )
-                // 轮间 transcript 配对回填（Assistant(toolCalls) → ToolResult*）。
-                exec.appendToolResult(goodhub.core.loop.ToolCall(event.call.id, event.call.name), event.result)
+                // 轮间 transcript 回填已改由 Loop 轮内 onToolResult 即时承担
+                // （2026-11-21 验收③修：run 返回后重放补挂对多轮同步 Loop 是迟到写入，
+                // 下一轮 send 前缺 ToolResult——重放只管 UI 轨道与账本）。
             }
             is LoopFinished -> {
                 sink.setPill("done", CapsuleTone.l1)

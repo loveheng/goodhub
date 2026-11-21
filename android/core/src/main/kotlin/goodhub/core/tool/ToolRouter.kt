@@ -31,6 +31,8 @@ data class ToolSchemaMirror(
     val description: String,
     val parametersSchema: String? = null,
     val visibility: String? = null,
+    /** tools/list annotations 原文（L1/L2 网关 classify 裁决源；缺失 = null）。 */
+    val annotations: Map<String, Any?>? = null,
 )
 
 /** 工具面镜像（单 server 直达面：schema 缓存 + 裸名执行）。 */
@@ -159,6 +161,7 @@ class ToolRouter(
                 description = s.description,
                 parametersSchema = s.parametersSchema,
                 visibility = s.visibility,
+                annotations = s.annotations,
             )
         }
     }

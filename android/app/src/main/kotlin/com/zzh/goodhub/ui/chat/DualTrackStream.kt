@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import com.zzh.goodhub.ui.richtext.StreamingRichText
@@ -89,12 +90,12 @@ fun TrackEntryRender(entry: TrackEntry) {
         is TrackError -> TrackErrorEntry(entry)
         is TrackMemoryCapsule -> TrackMemoryEntry(entry)
         is TrackContextAttribution -> TrackContextAttributionEntry(entry)
-        // 待决交互卡（Confirm/Breaker/Fence/PlanConfirm/Elicitation）：裁决接线
-        // 归聊天批⑥编排桥——此处终态/占位薄呈现。
-        is TrackConfirm -> TrackTextEntryFallback("⚠ L2 确认卡：${entry.pending.toolName}", warn = true)
-        is TrackBreaker -> TrackTextEntryFallback("‼ 熔断/步数墙卡", warn = true)
-        is TrackFence -> TrackTextEntryFallback("‼ 围栏拦截卡", warn = true)
-        is TrackPlanConfirm -> TrackTextEntryFallback("⚠ 任务计划确认卡", warn = true)
+        // 待决交互卡（Confirm/Breaker/Fence/PlanConfirm/Elicitation）：裁决弹卡
+        // 由编排桥承接——轨道内仅落一条人话审计占位（文案单源 = gate_track_copy）。
+        is TrackConfirm -> TrackTextEntryFallback(confirmPendingCopy(entry.pending.toolName), warn = true)
+        is TrackBreaker -> TrackTextEntryFallback(breakerPendingCopy(), warn = true)
+        is TrackFence -> TrackTextEntryFallback(fencePendingCopy(), warn = true)
+        is TrackPlanConfirm -> TrackTextEntryFallback(planConfirmPendingCopy(), warn = true)
         is TrackElicitation -> TrackTextEntryFallback("❓ ${entry.request.message}", warn = false)
     }
 }
@@ -285,7 +286,7 @@ private fun TrackErrorEntry(entry: TrackError) {
                 ),
                 modifier = Modifier
                     .clickable(enabled = !entry.retried) { entry.onAction?.invoke() }
-                    .padding(vertical = 2.dp),
+                    .minimumInteractiveComponentSize(),
             )
         }
     }
@@ -304,7 +305,9 @@ private fun TrackMemoryEntry(entry: TrackMemoryCapsule) {
             Text(
                 text = "撤销",
                 style = TextStyle(fontSize = Fsz.micro, color = t.l1Info),
-                modifier = Modifier.clickable { entry.onUndo?.invoke() },
+                modifier = Modifier
+                    .clickable { entry.onUndo?.invoke() }
+                    .minimumInteractiveComponentSize(),
             )
         }
     }
@@ -370,7 +373,8 @@ fun DualTrackStream(
                             .padding(vertical = 4.dp)
                             .background(t.terminalMuted.copy(alpha = 0.06f), RoundedCornerShape(t.cardRadius.dp))
                             .clickable { onExampleTap(example) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .minimumInteractiveComponentSize()
+                            .padding(horizontal = 12.dp),
                     )
                 }
             }
@@ -457,11 +461,7 @@ private fun RunSummaryRow(notes: List<TrackNote>) {
     ) {
         Text(
             text = "${notes.size} 条系统通告（点开查看）",
-            style = TextStyle(
-                fontFamily = FontFamily.Monospace,
-                fontSize = Fsz.telemetrySm,
-                color = t.terminalMuted,
-            ),
+            style = TextStyle(fontSize = Fsz.note, color = t.terminalMuted),
         )
         if (expanded) {
             notes.forEach { n ->

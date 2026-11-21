@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -38,6 +40,22 @@ android {
         buildConfigField("String", "CLOUD_BASE_URL", "\"${env["TEST_LLM_BASE_URL"] ?: ""}\"")
         buildConfigField("String", "CLOUD_MODEL", "\"${env["TEST_LLM_MODEL"] ?: ""}\"")
         buildConfigField("String", "CLOUD_API_KEY", "\"${env["TEST_LLM_API_KEY"] ?: ""}\"")
+        // 应用内自更新源缺省（dart-define UPDATE_SOURCE_URL 的 Gradle 等价，release-r2
+        // 发布链）：优先构建环境变量（release-r2 导出 SRC_URL）→ 回退 .env 键。
+        buildConfigField(
+            "String",
+            "UPDATE_SOURCE_URL",
+            "\"${System.getenv("UPDATE_SOURCE_URL") ?: env["UPDATE_SOURCE_URL"] ?: ""}\"",
+        )
+        // 版本三件单源 = android/version.properties（Gradle-only，2026-11-21）：
+        // 消费方 bump-version.sh（读写）/ release-r2.sh（读）；文件缺失回退显式值兜底。
+        // Flutter 时代 pubspec build 号 + 2000 拆分偏移随 splits 退役——本值即真实 versionCode。
+        val versionProps = Properties().apply {
+            val vf = rootProject.file("version.properties")
+            if (vf.exists()) vf.inputStream().use { load(it) }
+        }
+        versionCode = (versionProps.getProperty("versionCode") ?: "4020").toInt()
+        versionName = versionProps.getProperty("versionName") ?: "1.0.0-p5"
     }
 
     // S3 换线（2026-10-29）：cpp/ 探针三件（engine_probe/genie_smoke/
@@ -87,11 +105,7 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // 兼容拍板沿用 goodshare：Android 14+，不做低版本兼容
         minSdk = 34
-        // P5｜4 构建链 Gradle-only：版本三件改显式值（原 flutter.* 引用）。
-        // versionCode 4020 ≥ Flutter 版 4019（真机升级覆盖）。
         targetSdk = 36
-        versionCode = 4020
-        versionName = "1.0.0-p5"
     }
 
     buildTypes {
@@ -180,6 +194,11 @@ dependencies {
 
     // P2 合流（native-migration §4.2）：:app mcp 桥包消费 :core 语义内核
     implementation(project(":core"))
+
+    // JSON 面（插件接线批）：本地插件信任/开关持久化桥（:core 的 gson 为
+    // implementation 不传递；:app 自持同版本）。JVM 单测禁 org.json
+    // （android.jar 桩 returnDefaultValues 下 put 返 null 即 NPE）。
+    implementation("com.google.code.gson:gson:2.11.0")
 
     // P4 Compose UI（native-migration §3）：BOM 对齐 + 设计 token 随迁件
     val composeBom = platform("androidx.compose:compose-bom:2024.09.03")

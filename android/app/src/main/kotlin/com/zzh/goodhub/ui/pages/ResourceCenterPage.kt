@@ -13,6 +13,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,6 +61,14 @@ fun ResourceCenterPage(
     resourceSource: ResourceStoreUiSource? = null,
     /** 端侧模型段真数据源（余项接线批：null = 诚实降级态）。 */
     onDeviceModelsSource: com.zzh.goodhub.ui.sections.OnDeviceModelUiSource? = null,
+    /** 本地插件段真数据源（插件接线批：null = 发现面诚实降级态）。 */
+    localPluginsSource: com.zzh.goodhub.ui.sections.LocalPluginsUiSource? = null,
+    /** 本地插件变更时钟（挂载批：挂载/摘除/治理写递增 → 段重扫热刷新）。 */
+    localPluginsChanges: kotlinx.coroutines.flow.StateFlow<Int>? = null,
+    /** 云端引擎段真数据源（会话接线批②：null = Tab2 诚实降级态）。 */
+    byokSource: com.zzh.goodhub.ui.sections.ByokUiSource? = null,
+    /** 节点段真数据源（接线③：null = 远程服务面诚实降级态）。 */
+    nodesSource: com.zzh.goodhub.ui.sections.NodesUiSource? = null,
 ) {
     val t = LocalConsoleTokens.current
     val context = LocalContext.current
@@ -155,18 +164,18 @@ fun ResourceCenterPage(
                         onFlash = onFlash,
                     )
                     1 -> OnDeviceModelSection(source = onDeviceModelsSource, onFlash = onFlash)
-                    2 -> ByokSection(source = null, onFlash = onFlash)
+                    2 -> ByokSection(source = byokSource, onFlash = onFlash)
                     else -> Column {
                         NodesSection(
-                            source = null,
+                            source = nodesSource,
                             isDefaultPrivate = ::isDefaultPrivate,
                             onPinToggle = { id, label, isDefault -> pinToggle(id, label, isDefault) },
                             onFlash = onFlash,
                         )
                         Spacer(Modifier.height(12.dp))
                         LocalPluginsSection(
-                            source = null,
-                            changesTick = 0,
+                            source = localPluginsSource,
+                            changesTick = localPluginsChanges?.collectAsState()?.value ?: 0,
                             isDefaultPrivate = ::isDefaultPrivate,
                             onPinToggle = { id, label, isDefault -> pinToggle(id, label, isDefault) },
                             onFlash = onFlash,

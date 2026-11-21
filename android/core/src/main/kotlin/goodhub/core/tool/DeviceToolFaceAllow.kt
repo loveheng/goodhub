@@ -20,5 +20,5 @@ fun deviceToolFaceAllow(tools: List<ToolSchemaMirror>): Boolean = tools.all { t 
         n == MemoryToolExecutor.QUERY_TOOL_NAME ||
         n == LocalResourceToolExecutor.TOOL_NAME ||
         n == SkillActivationExecutor.TOOL_NAME ||
-        n == "propose_task_plan" // PlanProposalTool.toolName 单源（plan 包常量待接线时收敛）
+        n == goodhub.core.plan.PlanProposal.TOOL_NAME // 单源收敛（原字面量手抄退役）
     }
