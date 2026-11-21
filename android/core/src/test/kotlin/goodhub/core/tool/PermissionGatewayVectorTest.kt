@@ -15,6 +15,7 @@ class PermissionGatewayVectorTest {
         delegate: GateDelegate? = null,
         actor: Actor? = null,
         planGrants: PlanGrantSource? = null,
+        sessionGrantsStore: MutableSet<String>? = null,
     ): Pair<PermissionGateway, MutableList<AssembledToolCall>> {
         val seen = mutableListOf<AssembledToolCall>()
         val gw = PermissionGateway(
@@ -22,6 +23,7 @@ class PermissionGatewayVectorTest {
             delegate = delegate,
             planGrants = planGrants,
             actor = actor,
+            sessionGrantsStore = sessionGrantsStore,
         )
         gw.loadCatalog(annotations.map { (k, v) -> object : CatalogEntry {
             override val name = k
@@ -74,6 +76,30 @@ class PermissionGatewayVectorTest {
         gw.resetSessionGrants() // 会话结束/Abort 清空
         gw.execute(call("t"))
         assertEquals(2, confirmations) // 豁免不跨会话存活，重新弹卡
+    }
+
+    @Test
+    fun externalGrantsStoreSharesAcrossInstances() {
+        // 网关会话批回归钉：每请求重建链路径必须外置豁免集，否则「记住该工具」
+        // 随请求即弃（T3.11 联调实证）。外置 owner 下两个独立实例共享豁免。
+        var confirmations = 0
+        val store = mutableSetOf<String>()
+        val delegate = GateDelegate {
+            confirmations++
+            GateDecision(approved = true, rememberSession = true)
+        }
+        val annotations = mapOf("t" to mapOf<String, Any?>("readOnlyHint" to false))
+        val (gw1, seen1) = gateway(annotations, delegate = delegate, sessionGrantsStore = store)
+        gw1.execute(call("t")) // 首次 → 确认卡，记住入外置 store
+        assertEquals(1, store.size)
+        val (gw2, seen2) = gateway(annotations, delegate = delegate, sessionGrantsStore = store)
+        gw2.execute(call("t")) // 新实例（新请求重建链语义）→ 外置豁免静默放行
+        assertEquals(1, confirmations) // 不再弹卡
+        assertEquals(2, seen1.size + seen2.size) // 豁免免卡不免执行，两次都到 inner
+        store.clear() // owner 清空（网关 stop 语义）
+        val (gw3, _) = gateway(annotations, delegate = delegate, sessionGrantsStore = store)
+        gw3.execute(call("t"))
+        assertEquals(2, confirmations) // owner 清空后重新弹卡
     }
 
     @Test

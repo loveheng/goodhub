@@ -72,13 +72,20 @@ class PermissionGateway(
     private val planGrants: PlanGrantSource? = null,
     /** 调用主体（W1-S05；null = 宿主 owner 语义）。 */
     private val actor: Actor? = null,
+    /**
+     * 外置会话豁免集（owner = 调用方声明作用域；null = 实例自持）。跨请求重建
+     * 链的路径（PC 网关每请求 buildGuardedChain）必须外置，否则「本网关会话
+     * 记住该工具」随请求即弃（T3.11 联调实证复选框落空）。C7 语义不变：内存态
+     * 不落盘，清空权在外置 owner（网关 stop 即清）。
+     */
+    sessionGrantsStore: MutableSet<String>? = null,
 ) : ToolExecutor {
 
     /** tools/list annotations 目录（loadCatalog 全量刷新，§8 缓存失效语义）。 */
     private val annotationsCatalog = mutableMapOf<String, Map<String, Any?>?>()
 
     /** 会话豁免集（C7：内存态，会话结束/Abort 清空）。 */
-    private val sessionGrants = mutableSetOf<String>()
+    private val sessionGrants: MutableSet<String> = sessionGrantsStore ?: mutableSetOf()
 
     /** tools/list 后全量刷新注解目录（§8：目录变更即全量重挂，不留旧能力）。 */
     fun loadCatalog(tools: List<CatalogEntry>) {

@@ -4,8 +4,6 @@ import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.JsonObject
 import goodhub.core.tool.ToolExecutor
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
@@ -31,6 +29,13 @@ class GatewayServer(
     private val executorProvider: (() -> ToolExecutor)? = null,
     /** tools/list 投影位（插件挂载批：海关 F1.9 只回 shared；null = 恒空诚实降级）。 */
     private val toolsProvider: (() -> List<goodhub.core.tool.ToolSchemaMirror>)? = null,
+    /**
+     * 会话豁免集注入位（网关会话批）：调用方在 executorProvider 重建链时把本集
+     * 传入 PermissionGateway（经 buildGuardedChain sharedSessionGrants）——「本网
+     * 关会话记住该工具」作用域 = start→stop 生命周期；每请求重建链下实例自持
+     * 豁免随请求即弃（T3.11 联调实证复选框落空）。stop 即清空（C7 会话终 = 豁免终）。
+     */
+    private val sharedSessionGrants: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet(),
 ) {
 
     private val gson = Gson()
@@ -39,6 +44,7 @@ class GatewayServer(
     private var acceptThread: Thread? = null
 
     val running: Boolean get() = runningFlag.get()
+    val sessionGrants: MutableSet<String> get() = sharedSessionGrants
     var boundPort: Int = 0
         private set
 
@@ -73,30 +79,45 @@ class GatewayServer(
         runningFlag.set(false)
         runCatching { serverSocket?.close() }
         serverSocket = null
+        sharedSessionGrants.clear() // C7：网关会话终 = 豁免终（不跨 stop 存活）
     }
 
     /** 单连接处理：HTTP/1.1 极简面（单请求单响应，Connection: close）。 */
     private fun handleConnection(conn: Socket, token: String?) {
         conn.soTimeout = 30_000
-        val reader = BufferedReader(InputStreamReader(conn.getInputStream()))
-        val requestLine = reader.readLine() ?: return
+        val ins = conn.getInputStream()
+        // 头段按 ASCII 逐字节读（HTTP 规范头恒 ASCII）；body 按 content-length
+        // **字节**读后整段 UTF-8 解码——旧实现经 InputStreamReader 按「字符」凑
+        // 字节数，多字节 UTF-8 体（中文参数）恒差读 → 30s soTimeout 杀连接
+        // （PC 侧 curl exit 52，T3.11 联调实证）。
+        fun readLineRaw(): String? {
+            val sb = StringBuilder()
+            while (true) {
+                val c = ins.read()
+                if (c < 0) return if (sb.isEmpty()) null else sb.toString()
+                if (c == '\r'.code) continue
+                if (c == '\n'.code) return sb.toString()
+                sb.append(c.toChar())
+            }
+        }
+        val requestLine = readLineRaw() ?: return
         val headers = mutableMapOf<String, String>()
         while (true) {
-            val line = reader.readLine() ?: break
+            val line = readLineRaw() ?: break
             if (line.isBlank()) break
             val idx = line.indexOf(':')
             if (idx > 0) headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
         }
         val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
         val body = if (contentLength > 0) {
-            val buf = CharArray(contentLength)
+            val buf = ByteArray(contentLength)
             var read = 0
             while (read < contentLength) {
-                val n = reader.read(buf, read, contentLength - read)
+                val n = ins.read(buf, read, contentLength - read)
                 if (n < 0) break
                 read += n
             }
-            String(buf, 0, read)
+            String(buf, 0, read, Charsets.UTF_8)
         } else ""
 
         val (status, payload) = dispatch(requestLine, headers, body, token)

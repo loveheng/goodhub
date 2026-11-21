@@ -221,13 +221,18 @@ class NativeShellActivity : ComponentActivity() {
             controller = null,
             foreground = { false },
         )
+        // 网关会话豁免集（网关会话批）：owner = 网关装配面，跨请求共享「记住该工具」；
+        // GatewayServer stop 即清（C7 会话终 = 豁免终）。
+        val gatewaySessionGrants = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         val gatewayServer = com.zzh.goodhub.mcpbridge.GatewayServer(
             executor = com.zzh.goodhub.chat.ChatRunExecutorFactory.buildGuardedChain(
                 gateDelegate = gatewayGate,
                 memoryStore = gatewayMemoryStore,
                 onNotice = null,
+                sharedSessionGrants = gatewaySessionGrants,
             ),
             audit = { tool, ok, error -> gatewayMemoryStore.audit("pc-gateway", tool, ok, error) },
+            sharedSessionGrants = gatewaySessionGrants,
             // 插件挂载批 + 接线③：每请求消费合并快照（本地插件 + 远程端点，换代即生效）。
             executorProvider = {
                 com.zzh.goodhub.chat.ChatRunExecutorFactory.buildGuardedChain(
@@ -238,6 +243,7 @@ class NativeShellActivity : ComponentActivity() {
                         pluginRuntime.snapshot(),
                         remoteRuntime.snapshot(),
                     ),
+                    sharedSessionGrants = gatewaySessionGrants,
                 )
             },
             toolsProvider = {

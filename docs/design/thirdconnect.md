@@ -1,6 +1,6 @@
 ---
 status: active
-updated: 2026-10-23
+updated: 2026-11-21
 ---
 
 # 外部 MCP 服务接入规范（GoodHub 宿主契约）
@@ -445,6 +445,20 @@ class FlashlightMcpPlugin : GoodHubPluginService(
 | 运行时鲁棒性（规划） | 挂起队列/状态机/冷启动超时（`BinderTransport`）；`tools/list_changed` 下行（G1~G5）；命名仲裁/MATCH_CURRENT_USER/多用户（T-trans-4 扫描）；`hop_count`/`_meta` 透传（`BinderTransport`+网关）；背压并发信号量（G1~G5 入站） |
 | 架构重构（TC9~TC13 已锁定） | TC9 数据面分离 `$ref`/PFD（T-trans-2/3）；TC10 Dual-Stack stdio 加载器（T-stdio）；TC11 原生 200ms 节流（G1~G5）；TC12 Keep-Alive 15s + L2 45s 熔断（G1~G5）；TC13 双进程 `:gateway`/`:main`（G6） |
 | 对外接入 SDK（TC14 已锁定） | `goodhub-mcp-plugin-core.aar`（插件侧 Stub/Schema/路由/1MB 降级/异常隔离）；`goodhub_plugin_bridge`（Flutter）；契约红线见 §1.2.7，跨平台三档见 §11.4 |
+
+## 12. T3.11 原生迁移联调对账（2026-11-21 实测）
+
+> goodshare 原生迁移 T3.11 第三批真机联调（PLQ110 / goodhub 4021 debug @ 62d395e+ / goodshare native 同签名包）。双包联调期口径 = 停用轮换（`pm disable-user com.zzh.goodshare`，`ServiceRecord` 核对绑定 `com.zzh.goodshare.native` 后联调，毕后 `pm enable` 恢复）。对账记录如下，过程流水归 `context/epics/native-migration/`。
+
+| 口径面 | 实测结论 |
+|---|---|
+| TC4 信任/同意闸门（§1.2.6） | L2 写操作同意流真机全通：网关受理 → 全屏通知（`goodhub_consent` HIGH）→ 点横幅进 `L2AlertActivity`（工具名+参数回显）→ 批准 → 落库；解锁态不走全屏 intent、`L2AlertActivity` 仅从通知点击进入（操作面事实） |
+| TC12 L2 45s 熔断（§10 G 段） | 无人值守实测：45s 到点自动拒绝，回包 `isError=false` 的 `user_rejected` 包装（reason「确认超时或界面异常（45s 主动拒绝，TC12）」），审计 ok=true 属设计内；**不再挂死**（此前 goodshare 侧 5 轮挂死定性作废——陈旧包受理链缺失）。Keep-Alive progress 喂狗面本轮未覆盖（无长调用场景，留待长调用实测） |
+| TC9 大结果降级（§10.1 m-blob://） | `get_item` 小条目内联完整返回；>512KB 降级分支本轮未构造（需大附件条目，goodshare 侧构造路径），移交 goodshare 侧 T3.11 注记；宿主网关对该路径零干预（content 信封透传） |
+| 写读闭环 | `add_item`（L2 批准）→ `list_items` 复核 → `get_item` 原文读回，中文 content 写读 round-trip 无损（人类态字段全） |
+| WAL 并发（R1） | 双 MCP 连接并发 `add_item` 全落地、`database is locked` / `SQLITE_BUSY` 0 命中（native 单连接制 `busy_timeout=5000ms` 生效）；UI 腿并发由日常使用覆盖 |
+| 缺陷修复①（网关读体） | `GatewayServer.handleConnection` 经 `InputStreamReader` 按「字符」凑 `content-length` **字节数**——多字节 UTF-8 体（中文参数）恒差读 → 30s soTimeout 杀连接（PC 侧 exit 52，ASCII 参数不可复现）。修 = 头段 ASCII 逐字节 + body 字节读整段 UTF-8 解码；回归钉 `GatewayServerToolsListTest`「多字节 UTF-8 请求体按字节读齐不超时」 |
+| 缺陷修复②（会话豁免作用域） | L2 卡「本网关会话记住该工具」在网关路径落空：每请求 `buildGuardedChain` 重建链 → `PermissionGateway.sessionGrants`（实例自持）随请求即弃，remember=true 实测不拦第二请求。修 = `sessionGrantsStore` 外置位（owner = 网关 start→stop 生命周期，stop 即清，C7 语义不变）；回归钉 `PermissionGatewayVectorTest.externalGrantsStoreSharesAcrossInstances` |
 
 ## 决策日志
 

@@ -131,6 +131,8 @@ object ChatRunExecutorFactory {
         pluginSnapshot: com.zzh.goodhub.mcpbridge.LocalPluginRuntime.Snapshot? = null,
         /** 会话绑定三态原值（null=未绑定回退钉选 / ""=显式公共 / id=会话覆盖钉选）。 */
         sessionBound: String? = null,
+        /** 外置会话豁免集（网关会话批：跨请求共享「记住该工具」，owner=网关生命周期）。 */
+        sharedSessionGrants: MutableSet<String>? = null,
     ): ToolExecutor {
         val router = goodhub.core.tool.ToolRouter(
             pluginSnapshot?.faces ?: emptyMap(),
@@ -153,8 +155,12 @@ object ChatRunExecutorFactory {
             skillActivation = ToolExecutorLayer { inner -> inner },
             hydration = ToolExecutorLayer { inner -> inner },
             gatewayFactory = { inner ->
-                PermissionGateway(inner = inner, delegate = gateDelegate, onNotice = onNotice)
-                    .also { gatewayRef[0] = it }
+                PermissionGateway(
+                    inner = inner,
+                    delegate = gateDelegate,
+                    onNotice = onNotice,
+                    sessionGrantsStore = sharedSessionGrants,
+                ).also { gatewayRef[0] = it }
             },
             memoryTool = if (memoryStore != null) {
                 ToolExecutorLayer { inner -> MemoryToolExecutor(inner = inner, store = memoryStore) }
