@@ -20,3 +20,5 @@ last-merge: 2026-11-20
 - [2026-11-21] [验证]: assembleDebug 绿 + 真机实证：端侧模型配置卡子区块间距统一、驻留策略三段分段控件（智能选中紫底）与外观段同形态、「去设置」顶部对齐不再悬浮红字中部、卸载/镜像/安装按钮紧凑化
 - [2026-11-21] [变更]: 会话页双轨流渲染节奏优化（用户点名「堆积在一起」续）：列表为普通 Column 无项间间距、节奏全靠条目自持 padding——①TrackUser/TrackText 纵向 padding 4dp→6dp ②「GoodHub」标签↔正文、用户气泡内「你」标签↔正文 2dp→4dp ③TrackCall 工具行原无 padding（紧贴相邻气泡/回复）补 vertical 2dp
 - [2026-11-21] [验证]: assembleDebug 绿 + 真机实证：会话页条目间距恢复呼吸感——用户气泡↔回复 12dp、工具行上下 8dp、「GoodHub」标签↔正文 4dp、用户气泡内「你」标签↔正文 4dp
+- [2026-11-21] [变更]: 键盘遮盖输入框修复（用户点名项）：根因=壳层 Scaffold 默认 contentWindowInsets 不含 ime、ChatPage 根与 composer 均无 ime 消费（M3 无 M2 的 resizeToAvoidBottomInset 自动顶起）——ChatPage 内容根加 ViewCompat OnApplyWindowInsetsListener 取 max(ime-bottom, navBar-bottom) Int 像素补底部 padding（避开 Compose 1.7.3 Dp 算术面收窄：.value/compareTo/toDp 均不可用，经 density 属性除换算）；施工中自曝两坑已修：像素值误当 dp 用（1150px→1150dp 挤没内容区）、Density.toDp 不存在
+- [2026-11-21] [验证]: assembleDebug 绿 + 真机双态实证：键盘开启 composer 完整顶起（输入行+/模型药丸/发送键全露、紧贴键盘顶）；键盘关闭 composer 位置正常（顶栏/空态提示/示例胶囊/底部导航区无回归）

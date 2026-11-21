@@ -37,6 +37,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -306,7 +308,33 @@ fun ChatPage(
                 )
             },
         ) { padding ->
-            Box(Modifier.padding(padding).fillMaxSize()) {
+            // 键盘弹出时完整顶起 composer：壳层 Scaffold 默认 insets 不含 ime、
+            // composer 自身也无 ime 消费——原状下键盘盖住输入框下半截。
+            // ime 从屏底计（含导航栏区），此处补 max(ime - inner.bottom, 0)
+            // 避免与系统栏 padding 双算。
+            // 键盘弹出时完整顶起 composer：壳层 Scaffold 默认 insets 不含 ime、
+            // composer 自身也无 ime 消费——原状下键盘盖住输入框下半截。
+            // ime 从屏底计（含导航栏区），此处补 max(ime - navBar, 0) 避免与
+            // 系统栏 padding 双算。ViewCompat 监听取 Int 像素（Compose 1.7 的
+            // Dp 算术/Comparable 面收窄，不踩其坑）。
+            val imeView = LocalView.current
+            var extraBottomPx by remember { mutableIntStateOf(0) }
+            DisposableEffect(imeView) {
+                val listener = androidx.core.view.OnApplyWindowInsetsListener { _, insets ->
+                    val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+                    val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
+                    extraBottomPx = (ime - nav).coerceAtLeast(0)
+                    insets
+                }
+                androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(imeView, listener)
+                onDispose { androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(imeView, null) }
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(bottom = (extraBottomPx / LocalDensity.current.density).dp),
+            ) {
                 Column(Modifier.fillMaxSize()) {
                     // —— 双轨流正式件（保真A｜3 换装：卡族五件经其内部分发上钩，
                     // tracks 变更仅重建此处）——
