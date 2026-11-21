@@ -4,10 +4,13 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,7 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -98,14 +105,19 @@ private fun TrackTextEntry(entry: TrackText) {
     val t = LocalConsoleTokens.current
     var tick by remember { mutableIntStateOf(0) }
     remember(entry) { entry.listeners.apply { clear(); add { tick++ } } }
+    // 对位旧 _TrackTextEntry：无卡填充，等宽「GoodHub」来源标签 + 富文本正文
+    // （原生侧原与用户气泡同灰填充卡，双角色无区分；粗体/列表/行内码等 Markdown
+    // 子集走流式富文本渲染，纯 Text 会把 **内容** 级 Markdown 原样裸露）。
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(t.terminalMuted.copy(alpha = 0.08f), RoundedCornerShape(t.cardRadius.dp))
-            .padding(8.dp),
+            .padding(vertical = 4.dp),
     ) {
-        // 对位旧 streaming_rich_text：轨道文本走流式富文本渲染（粗体/列表/行内码
-        // 等 Markdown 子集），纯 Text 会把 **内容** 级 Markdown 原样裸露。
+        Text(
+            text = "GoodHub",
+            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.microSm, color = t.terminalMuted),
+        )
+        Spacer(Modifier.height(2.dp))
         StreamingRichText(entry.text)
     }
 }
@@ -143,14 +155,39 @@ private fun TrackThinkingEntry(entry: TrackThinking) {
 @Composable
 private fun TrackUserEntry(text: String) {
     val t = LocalConsoleTokens.current
-    Text(
-        text = text,
-        style = TextStyle(fontSize = Fsz.body),
+    // 对位旧 _TrackUserEntry：透明底 + 发丝边 + 3px 数据指针左竖条 + 等宽「你」标签
+    // （原生侧原为着色填充卡，与 AI 回复同灰卡，双角色无法区分）。
+    // 竖条用 matchParentSize + drawBehind 画全卡高度内的左 3px 条：LazyColumn 内
+    // fillMaxHeight 会拿无界高度把卡片撑爆。
+    Box(
         modifier = Modifier
-            .padding(start = 8.dp)
-            .background(t.l1Info.copy(alpha = 0.08f), RoundedCornerShape(t.cardRadius.dp))
-            .padding(8.dp),
-    )
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(t.cardRadius.dp))
+            .border(1.dp, t.hairline, RoundedCornerShape(t.cardRadius.dp)),
+    ) {
+        Column(
+            modifier = Modifier.padding(start = 11.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+            horizontalAlignment = Alignment.Start,
+        ) {
+            Text(
+                text = "你",
+                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.microSm, color = t.dataRef),
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = text,
+                style = TextStyle(fontSize = Fsz.reading, lineHeight = Fsz.reading * 1.5f),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawBehind {
+                    drawRect(t.dataRef, size = Size(3.dp.toPx(), size.height), topLeft = Offset.Zero)
+                },
+        )
+    }
 }
 
 /** 操作轨执行卡（CallCard 快照薄渲染：相位/进度/预览自管重绘）。 */

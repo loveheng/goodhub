@@ -14,3 +14,5 @@ last-merge: 2026-11-20
 - [2026-11-21] [验证]: assembleDebug 绿 + 真机截图实证：模型胶囊完整显示「自动（云端 · GLM-5.3-Flash）」不截断，随内容收缩对齐旧 Flutter chip 形态
 - [2026-11-21] [变更]: 会话内容渲染对账修复（用户点名项）：①真正渲染路径=DualTrackStream.TrackTextEntry（非 ChatPage.TrackEntryView，两条路径都接富文本）——纯 Text 裸露 **内容** 级 Markdown，接线 StreamingRichText（稳定前缀缓存+流式重解析，RichTextView 全块渲染）②抽屉点选会话漏关抽屉（onLoad/onNew 补 closeDrawer：ModalNavigationShell 签名改传回调，M3 槽位盒被 DrawerDefaults.windowInsets 内缩的窗格保留 layout 层全屏展开）③诊断遗留：richtext JVM 单测因 Rust 绑定 UnsatisfiedLinkError 不可行已删
 - [2026-11-21] [验证]: assembleDebug 绿 + 真机实证：会话回复粗体渲染为真粗体、围栏代码块渲染为等宽灰底卡；抽屉点选会话即关闭（onLoad/onNew 补 closeDrawer 回调经 ModalNavigationShell 下传）
+- [2026-11-21] [变更]: 双角色视觉区分对账（用户点名项）：原生 TrackUser/TrackText 原共用同一灰填充卡无法区分——对位旧 track_entry_render.dart 重做：_TrackUserEntry→透明底+1dp 发丝边+3px dataRef 左竖条+「你」等宽标签（reading 14.5sp 行高1.5）；_TrackTextEntry→无卡填充+「GoodHub」等宽 muted 标签+StreamingRichText。竖条用 matchParentSize+drawBehind 画左 3px（LazyColumn 无界高度下 fillMaxHeight 会把卡片撑满全屏，首版已修）
+- [2026-11-21] [验证]: assembleDebug 绿 + 真机实证：用户气泡=透明底+发丝边+3px 数据指针左竖条+等宽「你」标签（indigo 600 dataRef），AI 回复=无卡+等宽「GoodHub」来源标签+富文本正文（粗体/代码块卡渲染正常），双角色区分与旧版 track_entry_render 一致
