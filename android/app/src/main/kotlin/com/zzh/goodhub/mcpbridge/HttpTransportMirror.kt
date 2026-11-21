@@ -29,6 +29,9 @@ class HttpTransportMirror(
     private val timeoutMs: Int = 30_000,
 ) : TransportMirror {
 
+    /** 本传输持有中的活动连接（sendStream/getStream 在途；close 强制断言面）。 */
+    private val activeConns = java.util.Collections.synchronizedSet(mutableSetOf<HttpURLConnection>())
+
     private fun requestHeaders(): Map<String, String> {
         val h = mutableMapOf(
             "Content-Type" to "application/json",
@@ -46,6 +49,7 @@ class HttpTransportMirror(
             for ((k, v) in requestHeaders()) setRequestProperty(k, v)
             acceptOverride?.let { setRequestProperty("Accept", it) }
         }
+        activeConns.add(conn)
         return conn
     }
 
@@ -74,6 +78,7 @@ class HttpTransportMirror(
         } catch (e: Exception) {
             throw networkFailure(e)
         } finally {
+            activeConns.remove(conn)
             conn.disconnect()
         }
     }
@@ -92,6 +97,9 @@ class HttpTransportMirror(
         } catch (e: Exception) {
             conn.disconnect()
             throw networkFailure(e)
+        } finally {
+            // 读毕（成功/异常）：连接不再归本传输持有——keep-alive 归平台。
+            activeConns.remove(conn)
         }
     }
 
@@ -114,6 +122,8 @@ class HttpTransportMirror(
         } catch (e: Exception) {
             conn.disconnect()
             throw networkFailure(e)
+        } finally {
+            activeConns.remove(conn)
         }
     }
 
@@ -122,8 +132,15 @@ class HttpTransportMirror(
         return BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readLines()
     }
 
+    /**
+     * 幂等关闭：强制断开本传输持有中的活动连接（SSE 长连接——阻塞读经
+     * disconnect 以 IOException 返回）。keep-alive 池句柄归平台管理不可关
+     * ——真实池释放随 OkHttp/专属 client 切换承接（挂账）。
+     */
     override fun close() {
-        // HttpURLConnection 无连接池句柄可关（keep-alive 由平台管理）；占位与
-        // Dart close() 对位，后续切 OkHttp/专属 client 时承接真实释放。
+        activeConns.toList().forEach { c ->
+            runCatching { c.disconnect() }
+        }
+        activeConns.clear()
     }
 }

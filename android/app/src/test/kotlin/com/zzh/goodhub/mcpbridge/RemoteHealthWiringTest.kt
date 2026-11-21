@@ -4,6 +4,7 @@ import goodhub.core.mcp.McpClientCore
 import goodhub.core.mcp.StreamTransportResponse
 import goodhub.core.mcp.SyncTransportResponse
 import goodhub.core.mcp.TransportMirror
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,13 +17,9 @@ import org.junit.Test
  */
 class RemoteHealthWiringTest {
 
-    /** 可脚本化传输：method → 预置响应/异常；serverDown 翻转控制探活失败。 */
     private class ScriptedHttpTransport : TransportMirror {
         var serverDown = false
         var toolNames = listOf("toolA", "toolGone")
-
-        private fun envelope(json: String) =
-            """{"jsonrpc":"2.0","id":1,"result":$json}"""
 
         override fun send(body: String): SyncTransportResponse {
             val method = Regex("\"method\":\"([^\"]+)\"").find(body)?.groupValues?.get(1) ?: ""
@@ -41,7 +38,11 @@ class RemoteHealthWiringTest {
                 "resources/list" -> """{"resources":[]}"""
                 else -> """{"content":[{"type":"text","text":"ok"}],"isError":false}"""
             }
-            return SyncTransportResponse(statusCode = 200, contentType = "application/json", body = envelope(result))
+            return SyncTransportResponse(
+                statusCode = 200,
+                contentType = "application/json",
+                body = rpcEnvelope(result),
+            )
         }
 
         override fun sendStream(body: String): StreamTransportResponse =
@@ -63,17 +64,14 @@ class RemoteHealthWiringTest {
         val transport: ScriptedHttpTransport,
     )
 
-    private fun harness(): Harness {
+    private fun harness(tempDir: File): Harness {
         val notes = mutableListOf<String>()
         val transport = ScriptedHttpTransport()
         val client = McpClientCore(transport)
         val face = LocalPluginFace(serverId = "srv_1", client = client)
         face.listTools()
         val runtime = RemoteServerRuntime(
-            store = ServerEndpointStoreBridge(
-                java.nio.file.Files.createTempDirectory("hw").toFile().resolve("mcp_servers.json"),
-                MemSecure(),
-            ),
+            store = ServerEndpointStoreBridge(File(tempDir, "mcp_servers.json"), MemSecure()),
             clientFactory = { _, _ -> client },
             notifier = { msg, _ -> notes += msg },
         )
@@ -82,46 +80,69 @@ class RemoteHealthWiringTest {
         return Harness(handle, notes, transport)
     }
 
+    private fun withTempDir(block: (File) -> Unit) {
+        val dir = createTempDir()
+        try {
+            block(dir)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    private fun createTempDir(): File {
+        val d = java.nio.file.Files.createTempDirectory("hw").toFile()
+        return d
+    }
+
     @Test
     fun `心跳连续失败判 offline`() {
-        val h = harness()
-        h.handle.scheduler.tick() // 首探成功：unknown→online
-        assertFalse(h.handle.core.isOffline)
-        h.transport.serverDown = true
-        h.handle.scheduler.tick() // 失败 1（degraded）
-        assertFalse(h.handle.core.isOffline)
-        h.handle.scheduler.tick() // 失败 2 → offline 判定
-        assertTrue(h.handle.core.isOffline)
+        withTempDir { dir ->
+            val h = harness(dir)
+            h.handle.scheduler.tick() // 首探成功：unknown→online
+            assertFalse(h.handle.core.isOffline)
+            h.transport.serverDown = true // server 下线
+            h.handle.scheduler.tick() // 失败 1（degraded）
+            assertFalse(h.handle.core.isOffline)
+            h.handle.scheduler.tick() // 失败 2 → offline 判定
+            assertTrue(h.handle.core.isOffline)
+        }
     }
 
     @Test
     fun `恢复 online 触发重连与激活集差分清洗`() {
-        val h = harness()
-        h.handle.scheduler.tick() // 首探成功
-        h.transport.serverDown = true
-        h.handle.scheduler.tick(); h.handle.scheduler.tick() // 两次失败 → offline
-        h.handle.core.noteBacklogDropped(2) // 离线窗口积压
-        // server 恢复且清单差分：toolGone 下线。
-        h.transport.serverDown = false
-        h.transport.toolNames = listOf("toolA")
-        h.handle.scheduler.tick()
-        assertFalse(h.handle.core.isOffline)
-        assertEquals(setOf("toolA"), h.handle.core.activatedToolNamesSnapshot)
-        assertEquals(0, h.handle.core.droppedBacklogCount) // 恢复回告后清零
+        withTempDir { dir ->
+            val h = harness(dir)
+            h.handle.scheduler.tick() // 首探成功
+            h.transport.serverDown = true
+            h.handle.scheduler.tick(); h.handle.scheduler.tick() // 两次失败 → offline
+            h.handle.core.noteBacklogDropped(2) // 离线窗口积压
+            // server 恢复且清单差分：toolGone 下线。
+            h.transport.serverDown = false
+            h.transport.toolNames = listOf("toolA")
+            h.handle.scheduler.tick()
+            assertFalse(h.handle.core.isOffline)
+            assertEquals(setOf("toolA"), h.handle.core.activatedToolNamesSnapshot)
+            assertEquals(0, h.handle.core.droppedBacklogCount) // 恢复回告后清零
+        }
     }
 
     @Test
     fun `断连与重连差分经 notifier 通告`() {
-        val h = harness()
-        h.handle.scheduler.tick() // 首探成功
-        h.transport.serverDown = true
-        h.handle.scheduler.tick(); h.handle.scheduler.tick() // offline
-        h.handle.core.noteBacklogDropped(1)
-        h.transport.serverDown = false
-        h.transport.toolNames = listOf("toolA")
-        h.handle.scheduler.tick() // 恢复 → 重连 → 差分
-        assertTrue(h.notes.any { it.contains("断连") && it.contains("不重放") })
-        assertTrue(h.notes.any { it.contains("重连完成") && it.contains("toolGone") })
-        assertEquals(0, h.handle.core.droppedBacklogCount)
+        withTempDir { dir ->
+            val h = harness(dir)
+            h.handle.scheduler.tick() // 首探成功
+            h.transport.serverDown = true
+            h.handle.scheduler.tick(); h.handle.scheduler.tick() // offline
+            h.handle.core.noteBacklogDropped(1)
+            h.transport.serverDown = false
+            h.transport.toolNames = listOf("toolA")
+            h.handle.scheduler.tick() // 恢复 → 重连 → 差分
+            assertTrue(h.notes.any { it.contains("断连") && it.contains("不重放") })
+            assertTrue(h.notes.any { it.contains("重连完成") && it.contains("toolGone") })
+            assertEquals(0, h.handle.core.droppedBacklogCount)
+        }
     }
 }
+
+private fun rpcEnvelope(json: String) =
+    """{"jsonrpc":"2.0","id":1,"result":$json}"""
