@@ -1,6 +1,7 @@
 package com.zzh.goodhub.ui.sections
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -141,18 +145,21 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                         },
                     )
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(16.dp))
             }
-            // P1 用户面驻留策略（residency-strategy-ui）：三档预设行。
+            // P1 用户面驻留策略（residency-strategy-ui）：三档分段控件
+            // （对位外观段 SingleChoiceSegmentedButtonRow 形态——原 TextButton×3
+            // 最小触控宽不等距，视觉上堆挤）。
             Column {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "端侧驻留策略",
-                        modifier = Modifier.weight(1f),
-                        style = TextStyle(fontSize = Fsz.note, color = t.l1Info),
-                    )
+                Text(
+                    text = "端侧驻留策略",
+                    style = TextStyle(fontSize = Fsz.note, color = t.l1Info),
+                )
+                Spacer(Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     ResidencyStrategyUi.entries.forEach { s ->
-                        TextButton(
+                        SegmentedButton(
+                            selected = residency == s,
                             onClick = {
                                 if (s != residency) {
                                     scope.launch {
@@ -162,9 +169,16 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                                     }
                                 }
                             },
-                        ) { Text(s.label, style = TextStyle(fontSize = Fsz.note, color = t.l1Info)) }
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = s.ordinal,
+                                count = ResidencyStrategyUi.entries.size,
+                            ),
+                        ) {
+                            Text(s.label, style = TextStyle(fontSize = Fsz.note))
+                        }
                     }
                 }
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = residency.description,
                     style = TextStyle(
@@ -174,7 +188,7 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                     ),
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(16.dp))
             // 运行库增配块（两族 × 按芯片，清单单源；状态未知不渲染整块）。
             geniex?.let { st ->
                 val pct = geniexPct
@@ -183,7 +197,7 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                         text = "运行库 · GenieX 引擎（高通 NPU 档）",
                         style = TextStyle(fontSize = Fsz.telemetry, color = t.l2Accent),
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(4.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = if (st.installing || pct != null) {
@@ -213,20 +227,27 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                                     )
                                     geniex = runCatching { source?.geniexStatus() }.getOrNull()
                                 }
-                            }) { Text("卸载") }
+                            }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) { Text("卸载") }
                         } else if (st.supported && !st.installing && pct == null) {
-                            TextButton(onClick = {
-                                scope.launch {
-                                    val mirrors = runCatching { source?.loadMirrors() ?: emptyList() }.getOrDefault(emptyList())
-                                    val accepted = runCatching { source?.installGeniex(mirrors) ?: false }.getOrDefault(false)
-                                    if (accepted) geniexPct = 0
-                                    onFlash(if (accepted) "GenieX 增配安装已受理" else "GenieX 增配安装未受理（可能已在进行）")
-                                }
-                            }) { Text("安装") }
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        val mirrors = runCatching { source?.loadMirrors() ?: emptyList() }.getOrDefault(emptyList())
+                                        val accepted = runCatching { source?.installGeniex(mirrors) ?: false }.getOrDefault(false)
+                                        if (accepted) geniexPct = 0
+                                        onFlash(if (accepted) "GenieX 增配安装已受理" else "GenieX 增配安装未受理（可能已在进行）")
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) { Text("安装") }
                         }
-                        TextButton(onClick = { showMirrorEditor = true }) { Text("镜像") }
+                        TextButton(
+                            onClick = { showMirrorEditor = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text("镜像") }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(16.dp))
                 }
             }
             litertlm?.let { st ->
@@ -236,7 +257,7 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                         text = "运行库 · LiteRT-LM 引擎（NPU 档）",
                         style = TextStyle(fontSize = Fsz.telemetry, color = t.l2Accent),
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(4.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = if (pct != null) {
@@ -265,10 +286,11 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                                     val accepted = runCatching { source?.installLitertlmNpu(mirrors) ?: false }.getOrDefault(false)
                                     if (accepted) litertlmPct = 0
                                 }
-                            }) { Text("安装") }
+                            }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) { Text("安装") }
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(16.dp))
                 }
             }
             // 组合关系脚注（体系说明，防「谁和谁是一组」误读）。
@@ -283,24 +305,28 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
             )
             // 电池优化白名单（S3-5 OEM 冻结防护）：未加入时提示并一键跳转。
             if (batteryExempt == false) {
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.height(16.dp))
+                // 顶部对齐——多行警示文案下按钮不再悬浮在文字中部。
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Text(
                         text = "⚡ 长生成保活：尚未加入电池优化白名单——厂商省电机制可能" +
                             "冻结/强杀后台 :engine 进程，中断端侧生成",
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).padding(top = 4.dp),
                         style = TextStyle(fontSize = Fsz.telemetrySm, color = t.danger),
                     )
-                    TextButton(onClick = {
-                        scope.launch {
-                            val ok = runCatching { source?.requestBatteryExemption(context) ?: false }.getOrDefault(false)
-                            onFlash(if (ok) "已加入电池优化白名单" else "申请弹窗已发起——请在系统弹窗确认「允许」")
-                            batteryExempt = runCatching { source?.batteryExempt() }.getOrNull()
-                        }
-                    }) { Text("去设置") }
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                val ok = runCatching { source?.requestBatteryExemption(context) ?: false }.getOrDefault(false)
+                                onFlash(if (ok) "已加入电池优化白名单" else "申请弹窗已发起——请在系统弹窗确认「允许」")
+                                batteryExempt = runCatching { source?.batteryExempt() }.getOrNull()
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) { Text("去设置") }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(16.dp))
             // W6-c 夜间批处理开关——恒显（开关语义与白名单无关）。
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

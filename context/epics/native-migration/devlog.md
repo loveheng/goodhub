@@ -16,3 +16,5 @@ last-merge: 2026-11-20
 - [2026-11-21] [验证]: assembleDebug 绿 + 真机实证：会话回复粗体渲染为真粗体、围栏代码块渲染为等宽灰底卡；抽屉点选会话即关闭（onLoad/onNew 补 closeDrawer 回调经 ModalNavigationShell 下传）
 - [2026-11-21] [变更]: 双角色视觉区分对账（用户点名项）：原生 TrackUser/TrackText 原共用同一灰填充卡无法区分——对位旧 track_entry_render.dart 重做：_TrackUserEntry→透明底+1dp 发丝边+3px dataRef 左竖条+「你」等宽标签（reading 14.5sp 行高1.5）；_TrackTextEntry→无卡填充+「GoodHub」等宽 muted 标签+StreamingRichText。竖条用 matchParentSize+drawBehind 画左 3px（LazyColumn 无界高度下 fillMaxHeight 会把卡片撑满全屏，首版已修）
 - [2026-11-21] [验证]: assembleDebug 绿 + 真机实证：用户气泡=透明底+发丝边+3px 数据指针左竖条+等宽「你」标签（indigo 600 dataRef），AI 回复=无卡+等宽「GoodHub」来源标签+富文本正文（粗体/代码块卡渲染正常），双角色区分与旧版 track_entry_render 一致
+- [2026-11-21] [变更]: 设置页端侧模型配置卡布局优化（用户点名「堆积在一起」）：①驻留策略 TextButton×3（最小触控宽不等距）改 SingleChoiceSegmentedButtonRow 三段控件——对位外观段既有形态 ②子区块间距 4/6dp 混用统一为 16dp、运行库标题→状态行 2dp→4dp ③电池警示行 CenterVertically→Top 对齐+文案 top 4dp（多行红字下按钮不再悬浮中部）④卸载/镜像/安装/去设置 TextButton 补 contentPadding(10,4) 紧凑化。功能与数据接线零变化
+- [2026-11-21] [验证]: assembleDebug 绿 + 真机实证：端侧模型配置卡子区块间距统一、驻留策略三段分段控件（智能选中紫底）与外观段同形态、「去设置」顶部对齐不再悬浮红字中部、卸载/镜像/安装按钮紧凑化
