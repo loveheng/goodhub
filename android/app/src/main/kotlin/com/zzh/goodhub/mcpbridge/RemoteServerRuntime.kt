@@ -87,6 +87,10 @@ class RemoteServerRuntime(
         displayName: String,
         client: McpClientCore,
         face: LocalPluginFace,
+        /** 单次探活超时（生产默认 5s；测试注入短超时驱动超时路径）。 */
+        probeTimeout: java.time.Duration = java.time.Duration.ofSeconds(5),
+        /** 忙时免判谓词注入（生产缺省 = face 在途流；测试注入可控谓词）。 */
+        isAliveOverride: (() -> Boolean)? = null,
     ): HealthHandle {
         val adapter = McpReconnectAdapter(client, face)
         val core = McpConnectionCore(
@@ -104,8 +108,23 @@ class RemoteServerRuntime(
         core.onDisconnectReport = { r ->
             notifier?.note("✂ $displayName 断连｜在途 ${r.inFlightCancelled} 个已取消（不重放）", danger = true)
         }
-        val state = goodhub.core.mcp.ConnectionHealthState()
-        val sched = McpHealthScheduler(ping = { client.ping() }, state = state)
+        // T4-4 积压回告（恢复成功后 backlog 清零前经此通告——canonical 文本单源）。
+        core.onBacklogReport = { r ->
+            notifier?.note(
+                "[$displayName] ${core.backlogDroppedMessage}（丢弃 ${r.droppedCount} 笔）",
+                danger = true,
+            )
+        }
+        val state = goodhub.core.mcp.ConnectionHealthState(
+            // 忙时免判（健康调度收尾批）：探活超时仅在「无在途流式请求」时计数
+            // ——server 忙（在途 >0）= 活着，跳过本次不判 offline。
+            isAlive = isAliveOverride ?: { face.inFlightCount > 0 },
+        )
+        val sched = McpHealthScheduler(
+            ping = { client.ping() },
+            state = state,
+            probeTimeout = probeTimeout,
+        )
         state.on { next ->
             val report = core.handleHealthState(next)
             if (report != null && !report.success) {

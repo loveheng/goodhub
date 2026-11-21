@@ -20,8 +20,11 @@ class RemoteHealthWiringTest {
     private class ScriptedHttpTransport : TransportMirror {
         var serverDown = false
         var toolNames = listOf("toolA", "toolGone")
+        /** >0 = send 阻塞该毫秒数（驱动健康调度探活超时路径）。 */
+        var hangMs: Long = 0
 
         override fun send(body: String): SyncTransportResponse {
+            if (hangMs > 0) Thread.sleep(hangMs)
             val method = Regex("\"method\":\"([^\"]+)\"").find(body)?.groupValues?.get(1) ?: ""
             if (serverDown && method != "initialize") {
                 throw goodhub.core.mcp.McpNetworkException("connection refused")
@@ -64,7 +67,11 @@ class RemoteHealthWiringTest {
         val transport: ScriptedHttpTransport,
     )
 
-    private fun harness(tempDir: File): Harness {
+    private fun harness(
+        tempDir: File,
+        probeTimeout: java.time.Duration = java.time.Duration.ofSeconds(5),
+        isAliveOverride: (() -> Boolean)? = null,
+    ): Harness {
         val notes = mutableListOf<String>()
         val transport = ScriptedHttpTransport()
         val client = McpClientCore(transport)
@@ -75,7 +82,11 @@ class RemoteHealthWiringTest {
             clientFactory = { _, _ -> client },
             notifier = { msg, _ -> notes += msg },
         )
-        val handle = runtime.buildHealthHandle("srv_1", "测试服务", client, face)
+        val handle = runtime.buildHealthHandle(
+            "srv_1", "测试服务", client, face,
+            probeTimeout = probeTimeout,
+            isAliveOverride = isAliveOverride,
+        )
         handle.core.markActivated(setOf("toolA", "toolGone"))
         return Harness(handle, notes, transport)
     }
@@ -138,8 +149,53 @@ class RemoteHealthWiringTest {
             h.transport.toolNames = listOf("toolA")
             h.handle.scheduler.tick() // 恢复 → 重连 → 差分
             assertTrue(h.notes.any { it.contains("断连") && it.contains("不重放") })
-            assertTrue(h.notes.any { it.contains("重连完成") && it.contains("toolGone") })
-            assertEquals(0, h.handle.core.droppedBacklogCount)
+        assertTrue(h.notes.any { it.contains("重连完成") && it.contains("toolGone") })
+        assertEquals(0, h.handle.core.droppedBacklogCount)
+        }
+    }
+
+    @Test
+    fun `探活超时且无在途流——超时计入失败判 offline`() {
+        withTempDir { dir ->
+            val h = harness(
+                dir,
+                probeTimeout = java.time.Duration.ofMillis(200),
+                isAliveOverride = { false },
+            )
+            h.transport.hangMs = 800 // send 阻塞 800ms > 探活超时 200ms → 超时路径
+            h.handle.scheduler.tick() // 首探超时 = 失败 1（无在途不豁免）
+            assertFalse(h.handle.core.isOffline) // 失败 1 → degraded
+            h.handle.scheduler.tick() // 失败 2 → offline 判定
+            assertTrue(h.handle.core.isOffline)
+        }
+    }
+
+    @Test
+    fun `探活超时但有在途流——忙时免判不计数`() {
+        withTempDir { dir ->
+            val h = harness(
+                dir,
+                probeTimeout = java.time.Duration.ofMillis(200),
+                isAliveOverride = { true }, // server 忙（有近期进度推进的在途流）
+            )
+            h.transport.hangMs = 800
+            h.handle.scheduler.tick() // 超时但忙时免判 → 不计失败
+            h.handle.scheduler.tick()
+            assertFalse(h.handle.core.isOffline) // 恒不判 offline
+        }
+    }
+
+    @Test
+    fun `积压回告经 notifier 通告`() {
+        withTempDir { dir ->
+            val h = harness(dir)
+            h.handle.scheduler.tick() // 首探成功
+            h.transport.serverDown = true
+            h.handle.scheduler.tick(); h.handle.scheduler.tick() // offline
+            h.handle.core.noteBacklogDropped(3)
+            h.transport.serverDown = false
+            h.handle.scheduler.tick() // 恢复 → 积压回告
+            assertTrue(h.notes.any { it.contains("积压请求已丢弃") && it.contains("3") })
         }
     }
 }

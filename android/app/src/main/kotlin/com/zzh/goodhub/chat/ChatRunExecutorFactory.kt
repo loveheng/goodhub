@@ -78,6 +78,7 @@ object ChatRunExecutorFactory {
                 val adapter = ChatRunEngineAdapter(
                     engineFace = engineFace,
                     tools = (if (memoryStore != null) memoryToolSchemas() else emptyList()) +
+                        discoveryToolSchemas() +
                         snapshotToolSchemas(snapshot),
                     systemPrompt = systemPrompt,
                     userPrompt = userPrompt,
@@ -234,6 +235,22 @@ object ChatRunExecutorFactory {
             override val annotations = mapOf<String, Any?>("readOnlyHint" to true)
         },
     )
+
+    /** 发现元工具 schema 声明（Dart discovery_executor staticSchemas 契约镜像：
+     * 常驻下发不条件化——listApps 自带「未挂载任何服务」诚实回告）。 */
+    private fun discoveryToolSchemas(): List<CloudToolSchema> {
+        val gson = com.google.gson.Gson()
+        return goodhub.core.tool.DiscoveryExecutor.staticSchemas().map { s ->
+            CloudToolSchema(
+                name = s.name,
+                description = s.description,
+                parametersSchema = s.parametersSchema?.let {
+                    @Suppress("UNCHECKED_CAST")
+                    runCatching { gson.fromJson<Map<String, Any?>>(it, MutableMap::class.java) }.getOrNull()
+                } ?: emptyMap(),
+            )
+        }
+    }
 
     /** 记忆工具 schema 声明（Dart memory_tool_executor.tools 口径镜像，description 原样）。 */
     private fun memoryToolSchemas(): List<CloudToolSchema> = listOf(
