@@ -100,8 +100,8 @@ object ChatRunExecutorFactory {
                         )
                         // use_server 占槽写回（2026-11-22 真机缺陷修复）：成功即落
                         // 会话绑定（跨轮持久）；"all" 清空 = 显式公共（""）。
-                        if (onUseServer != null && call.name == goodhub.core.tool.DiscoveryExecutor.USE_SERVER && !r.isError) {
-                            onUseServer.invoke(parseUseServerTarget(call.argumentsJson))
+                        if (call.name == goodhub.core.tool.DiscoveryExecutor.USE_SERVER && !r.isError) {
+                            onUseServer?.invoke(parseUseServerTarget(call.argumentsJson))
                         }
                         ToolResult(content = r.content, isError = r.isError)
                     },
