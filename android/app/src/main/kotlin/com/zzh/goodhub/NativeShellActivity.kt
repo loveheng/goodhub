@@ -45,6 +45,9 @@ class NativeShellActivity : ComponentActivity() {
     /** pendingLoad 预热消费钩子（buildChatSource 装配 deviceFace 后注入；null = 端侧未挂载）。 */
     @Volatile
     private var pendingLoadWarmup: (() -> Unit)? = null
+    /** 端侧引擎面 holder（批三：AiCompleteService.configure 装配早于 buildChatSource
+     *  构建——经此 holder 供给式桥接 onDevice 腿；null = 端侧未挂载=UNAVAILABLE）。 */
+    private var deviceFaceRef: com.zzh.goodhub.mcpbridge.EngineDeviceFace? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,9 +105,10 @@ class NativeShellActivity : ComponentActivity() {
         val samplingQuota = goodhub.core.mcp.SamplingQuota()
         // ai/complete 统一受理链（ai-capability-export 移植批）：sampling/ai 共享
         // 云腿（byokEngineFace 动态读面单源）+ K22 配额 + ai/cancel/抢占/死亡在途表；
-        // 端侧腿 / 多帧 _async / 档案违规面挂账（AiCompleteCore 类头注 v1 范围）。
+        // 端侧腿经 AiOnDeviceLegAdapter 供给式桥接（批三：deviceFace 构建晚于
+        // configure，经 deviceFaceRef holder 注入）；多帧 _async / 档案违规面挂账。
         goodhub.core.ai.AiCompleteService.configure(
-            onDevice = null, // 端侧腿挂账：:engine 单发口接线批（装配即路由回云，D1 设备主裁决缺省）
+            onDevice = com.zzh.goodhub.mcpbridge.AiOnDeviceLegAdapter { deviceFaceRef },
             cloudEngine = object : goodhub.core.mcp.SamplingEngine {
                 override val name: String get() = "goodhub-cloud"
                 override fun sendText(messages: List<goodhub.core.mcp.ChatMessageData>, maxTokens: Int): List<String> {
@@ -600,6 +604,9 @@ class NativeShellActivity : ComponentActivity() {
                     (application as GoodhubApplication).resumedActivity != null
                 },
             )
+            // 批三：端侧腿供给式桥接（AiCompleteService.configure 先于本段装配，
+            // holder 注入使 onDevice 腿在 deviceFace 就绪后即生效）。
+            deviceFaceRef = deviceFace
             // 混合引擎面（探针→判定→冷装载→云腿/端腿分派；断网探测走系统连接面）。
             val hybridFace = com.zzh.goodhub.mcpbridge.HybridEngineFace(
                 controller = goodhub.core.runtime.DegradationController(),

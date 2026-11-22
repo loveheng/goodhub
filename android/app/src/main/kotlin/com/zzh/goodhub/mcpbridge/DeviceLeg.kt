@@ -78,6 +78,10 @@ class DeviceLeg(
         prompt: RouteProbes.DevicePrompt?,
     ): List<CloudStreamEvent> {
         val out = mutableListOf<CloudStreamEvent>()
+        // QoS 抢占钩子（批三互锁件）：宿主端侧生成入口抢占插件的 ai/complete
+        // 端侧在途（K20——宿主优先，插件在途取消+摘除；ai/complete 端侧腿经
+        // AiOnDeviceLegAdapter.generateStream 不经此处，无自抢占）。
+        runCatching { goodhub.core.ai.AiCompleteService.instance.preemptAllForHostUse() }
         // 端侧单发路径（§2 端侧职责内的活）：prompt 构造单源（buildDevicePrompt，
         // 禁二次估法）——主入口已构造时复用，云端兜底等旁路经 devicePromptOf
         // 自行构造；两者皆缺 = 装配未接线（行为同存量桩，零产出归因路径兜底）。
