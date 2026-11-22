@@ -30,6 +30,10 @@ object DebugFacts {
     @Volatile
     var engineResident: (() -> Boolean)? = null
 
+    /** dogfood 渠道闸（批九：BuildConfig.DOGFOOD 装配注入——实验特性白名单挂位）。 */
+    @Volatile
+    var dogfood: Boolean = false
+
     fun consentPending(): Boolean = safeProbe { consentShowing?.invoke() } ?: false
 
     fun engineResidentNow(): Boolean = safeProbe { engineResident?.invoke() } ?: false

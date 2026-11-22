@@ -40,6 +40,9 @@ android {
         buildConfigField("String", "CLOUD_BASE_URL", "\"${env["TEST_LLM_BASE_URL"] ?: ""}\"")
         buildConfigField("String", "CLOUD_MODEL", "\"${env["TEST_LLM_MODEL"] ?: ""}\"")
         buildConfigField("String", "CLOUD_API_KEY", "\"${env["TEST_LLM_API_KEY"] ?: ""}\"")
+        // dogfood 渠道功能闸（2026-11-20 渠道拍板的运行时出口）：defaultConfig
+        // false，dogfood buildType 覆写 true——实验特性白名单挂位（DebugFacts 暴露）。
+        buildConfigField("boolean", "DOGFOOD", "false")
         // 应用内自更新源缺省（dart-define UPDATE_SOURCE_URL 的 Gradle 等价，release-r2
         // 发布链）：优先构建环境变量（release-r2 导出 SRC_URL）→ 回退 .env 键。
         buildConfigField(
@@ -121,6 +124,7 @@ android {
             initWith(getByName("release"))
             versionNameSuffix = "-dogfood"
             matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "DOGFOOD", "true")
         }
     }
 

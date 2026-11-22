@@ -92,3 +92,5 @@ last-merge: 2026-11-20
 - [2026-11-22] [验证]: gradlew :app:testDebugUnitTest + :core:test 全绿（SpillStorageBridgeTest 3 例：原子写全链/rename 无 tmp 残留/目录懒创建）
 - [2026-11-22] [变更]: 跨源注水 delegate 生产面收口（批八：L2 确认卡对接——HydratingExecutor 跨源授权面最后缺口核销）：buildGuardedChain hydration 层的 crossSourceDelegate 接 gateDelegate（GateDelegate 同源复用）——确认卡载荷含 handle/from_server/to_server/preview（注水后摘要禁盲签）；gateDelegate null（无人值守）保持 fail-closed（D4 同构口径）；同源静默注水不受影响。向量：CrossSourceHydrationGateTest 3 例（拒绝确认卡拒绝 isError 回填/放行注水转发 inner/无人值守 fail-closed——断言对齐 delegate 拒绝回填实际文案「用户拒绝把…注水外发给」）
 - [2026-11-22] [验证]: gradlew :app:testDebugUnitTest + :core:test 全绿（CrossSourceHydrationGateTest 3 例）
+- [2026-11-22] [变更]: dogfood 渠道闸面收口（散修批：渠道功能闸挂账核销）——① build.gradle.kts defaultConfig 注入 BuildConfig.DOGFOOD=false + dogfood buildType 覆写 true（initWith release + versionNameSuffix -dogfood 既有）；② DebugFacts.dogfood 闸位（实验特性白名单挂位——NativeShellActivity 装配注入 BuildConfig.DOGFOOD）；编译验证 debug+dogfood 双 buildType 绿。语义注记：闸面本体 = 渠道布尔出口，具体实验特性白名单待后续按需挂接（不做预设功能）
+- [2026-11-22] [验证]: gradlew :app:compileDebugKotlin + :app:compileDogfoodKotlin 双 buildType 绿 + :app:testDebugUnitTest :core:test 全量回归绿

@@ -81,6 +81,8 @@ class NativeShellActivity : ComponentActivity() {
         val consentController = com.zzh.goodhub.ui.chat.GatewayConsentController()
         // 调试事实源（debug-bridge 全端口适配批）：L2 确认卡在挂 → /overlay/consent 浮层节点。
         com.zzh.goodhub.debug.DebugFacts.consentShowing = { consentController.pending != null }
+        // dogfood 渠道闸（批九：BuildConfig.DOGFOOD 装配注入——实验特性白名单挂位）。
+        com.zzh.goodhub.debug.DebugFacts.dogfood = BuildConfig.DOGFOOD
         // 任务账本存储（保真B｜1c 账本件）：Run 工具执行记账 + 账本页真数据源（双消费）。
         val taskLedger = com.zzh.goodhub.mcpbridge.TaskLedgerStore(
             java.io.File(filesDir, "task-ledger.jsonl"),
