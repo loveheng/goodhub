@@ -64,6 +64,10 @@ object ChatRunExecutorFactory {
         /** Skill 注册表（批六接线：非空 = activationToolSchema 下发 + composeSystemPrompt
          *  三级 Skill 组装；null = 直通占位——语义源缺失期形状）。 */
         skillRegistry: goodhub.core.tool.SkillRegistry? = null,
+        /** $ref 注水面（批七接线：非空 = hydration 层接 HydratingExecutor + localResource
+         *  层接 LocalResourceToolExecutor；null = 直通占位——跨源 delegate fail-closed）。 */
+        refStore: goodhub.core.ref.RefStoreCore? = null,
+        resourceStore: goodhub.core.ref.ResourceStorePort? = null,
         /** 远程端点运行时（接线③：快照与本地插件合并消费——挂载/卸载下次 Run 生效）。 */
         remoteRuntime: com.zzh.goodhub.mcpbridge.RemoteServerRuntime? = null,
     ): ChatRunExecutor {
@@ -83,6 +87,7 @@ object ChatRunExecutorFactory {
                 )
                 val chainExecutor = buildGuardedChain(
                     gateDelegate, memoryStore, onNotice, snapshot, sessionBinding(), null, skillRegistry,
+                    refStore, resourceStore,
                 )
                 // 批六：三级 Skill system prompt 组装（Dart composeSystemPrompt 镜像）——
                 // base 前置 + Global/appScoped/已激活 On-Demand 分层注入 + 可激活清单。
@@ -158,6 +163,10 @@ object ChatRunExecutorFactory {
         sharedSessionGrants: MutableSet<String>? = null,
         /** Skill 注册表（批六接线：null = skillActivation 直通——语义源缺失期形状）。 */
         skillRegistry: goodhub.core.tool.SkillRegistry? = null,
+        /** $ref 注水面（批七接线：非空 = hydration 层接 HydratingExecutor + localResource
+         *  层接 LocalResourceToolExecutor；null = 直通占位——跨源 delegate fail-closed）。 */
+        refStore: goodhub.core.ref.RefStoreCore? = null,
+        resourceStore: goodhub.core.ref.ResourceStorePort? = null,
     ): ToolExecutor {
         val router = goodhub.core.tool.ToolRouter(
             pluginSnapshot?.faces ?: emptyMap(),
@@ -189,7 +198,18 @@ object ChatRunExecutorFactory {
             } else {
                 ToolExecutorLayer { inner -> inner }
             },
-            hydration = ToolExecutorLayer { inner -> inner },
+            hydration = if (refStore != null) {
+                ToolExecutorLayer { inner ->
+                    // 跨源 delegate null = 无人值守 fail-closed（D4 同构口径——
+                    // 生产跨源授权面接线另批）；同源静默注水不受影响。
+                    goodhub.core.ref.HydratingExecutor(inner = inner, refStore = refStore)
+                }
+            } else {
+                ToolExecutorLayer { inner -> inner }
+            },
+            localResource = resourceStore?.let { store ->
+                ToolExecutorLayer { i -> goodhub.core.ref.LocalResourceToolExecutor(inner = i, store = store) }
+            },
             gatewayFactory = { inner ->
                 PermissionGateway(
                     inner = inner,

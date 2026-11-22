@@ -54,6 +54,11 @@ class NativeShellActivity : ComponentActivity() {
     /** Skill 注册表常驻实例（批六：RemoteServerRuntime CoW 注册与 cloudDirect
      *  composeSystemPrompt 同源——双实例即注册/激活分裂）。 */
     private val skillRegistryRef = goodhub.core.tool.SkillRegistry()
+    /** 资源库常驻实例（批七：设置页资源中心与 cloudDirect localResource 层同源
+     *  ——双实例即 entries 状态分歧）。 */
+    private val resourceStoreRef: com.zzh.goodhub.mcpbridge.ResourceStoreBridge by lazy {
+        com.zzh.goodhub.mcpbridge.ResourceStoreBridge(dir = java.io.File(filesDir, "sandbox-resources"))
+    }
 
     /** Deferred 排空触发（黄金窗口消费：后台线程——generateStream 阻塞数秒）。 */
     private fun drainDeferredTasks() {
@@ -302,9 +307,7 @@ class NativeShellActivity : ComponentActivity() {
                         ),
                         // 资源中心真数据源（保真B｜1b）：FileProvider exports 副本面共享。
                         resourceSource = com.zzh.goodhub.ui.pages.ResourceStoreUiSourceBridge(
-                            com.zzh.goodhub.mcpbridge.ResourceStoreBridge(
-                                dir = java.io.File(filesDir, "sandbox-resources"),
-                            ),
+                            resourceStoreRef,
                             cacheDir = java.io.File(filesDir, "exports"),
                         ),
                         // 更新页真数据源（保真B｜1c）：UpdateBridge 面 + PackageManager 版本读。
@@ -720,6 +723,15 @@ class NativeShellActivity : ComponentActivity() {
                 engineFace = hybridFace,
                 gateDelegate = gateDelegate,
                 memoryStore = memoryStore,
+                // $ref 注水面（批七：RefStoreCore 生产实例——spill 落 cache/ref-spill
+                // 原子写；资源中心库同源注入 localResource 层）。
+                refStore = goodhub.core.ref.RefStoreCore(
+                    storage = com.zzh.goodhub.mcpbridge.SpillStorageBridge(
+                        java.io.File(filesDir, "ref-spill"),
+                    ),
+                    cacheDir = filesDir.resolve("ref-spill").absolutePath,
+                ),
+                resourceStore = resourceStoreRef,
                 // abort → cancelActive 链（余项接线批）：用户中止同步打断端侧在途生成。
                 onAbort = { deviceFace.cancelActive() },
                 // 插件挂载批：每 Run 消费挂载快照（挂载/摘除/开关下次 Run 生效）。
