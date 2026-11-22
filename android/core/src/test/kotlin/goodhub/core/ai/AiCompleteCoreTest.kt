@@ -4,6 +4,8 @@ import com.google.gson.JsonObject
 import goodhub.core.mcp.McpRpcException
 import goodhub.core.runtime.SupplyQuota
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -131,6 +133,80 @@ class AiCompleteCoreTest {
         assertEquals(AiWire.FAIL_UNAUTHORIZED, status(eA))
         val okB = runCatching { svc.completeCore(instruction = "总结", input = "正文") }
         assertTrue(okB.isSuccess)
+    }
+
+    // —— 批四：多帧 _async 承载（emit 口）——
+
+    @Test
+    fun `端侧冷态 allowDeferred 入池回执`() {
+        val pool = SupplyTaskPool(nowMs = { 1000L })
+        val coldLeg = object : AiOnDeviceLeg {
+            override val availability = AiAvailability.COLD
+            override fun complete(instruction: String, input: String, config: AiCompleteConfig) = "不该被调用"
+        }
+        val svc = AiCompleteService(coldLeg, cloudEngine(), SupplyQuota(), null, null, null, { 1000L }, pool)
+        val params = completeParams().apply { addProperty("allow_deferred", true) }
+        val out = svc.accept(AiWire.METHOD_COMPLETE, params, "caller")
+        // 同步单帧路径：顶层即载荷（result 包装由回程层承载）。
+        assertEquals("goodhub-on-device", out!!.get("model").asString)
+        val receipt = com.google.gson.JsonParser.parseString(out.get("text").asString).asJsonObject
+        assertEquals("deferred", receipt.get("execution_mode").asString)
+        assertEquals("queued", receipt.get("status").asString)
+        assertNotNull(receipt.get("task_id"))
+    }
+
+    @Test
+    fun `端侧冷态未 opt-in 保持 MODEL_COLD fast fail`() {
+        val coldLeg = object : AiOnDeviceLeg {
+            override val availability = AiAvailability.COLD
+            override fun complete(instruction: String, input: String, config: AiCompleteConfig) = "不该被调用"
+        }
+        val svc = AiCompleteService(coldLeg, cloudEngine(), SupplyQuota(), null, null, null, { 1000L }, null)
+        val e = runCatching { svc.accept(AiWire.METHOD_COMPLETE, completeParams(), "caller") }
+            .exceptionOrNull()!!
+        assertEquals(AiWire.FAIL_MODEL_COLD, status(e))
+    }
+
+    /** deadline 轮询等待异步受理终帧（fake 端腿快速，上界 5s 防挂死）。 */
+    private fun awaitTerminal(frames: List<JsonObject>, timeoutMs: Long = 5000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (frames.any { it.has("id") && !it.has("method") }) return
+            Thread.sleep(20)
+        }
+        throw AssertionError("deadline 内未收到同 id 终帧")
+    }
+
+    @Test
+    fun `多帧承载 ack 即返 phase 帧下发 同 id 终帧`() {
+        val svc = service(onDevice = deviceLeg("dev"))
+        val frames = mutableListOf<JsonObject>()
+        val params = completeParams().apply {
+            add("_meta", JsonObject().apply { addProperty("progressToken", "tok-1") })
+        }
+        val ack = svc.accept(AiWire.METHOD_COMPLETE, params, "caller") { frames.add(it) }
+        // ack 即返：{"_async": true}
+        assertTrue(ack!!.get("_async")?.asBoolean == true)
+        awaitTerminal(frames)
+        // phase 帧序列（notifications/progress + _meta.phase）：STARTING_HOST 起始
+        val phases = frames.filter { it.has("method") }.map {
+            it.getAsJsonObject("params").getAsJsonObject("_meta").get("phase").asString
+        }
+        assertEquals(AiWire.PHASE_STARTING_HOST, phases.first())
+        assertTrue(AiWire.PHASE_GENERATING in phases)
+        // 同 id 终帧：result.text = 端侧产出
+        val terminal = frames.last { it.has("id") && !it.has("method") }
+        assertEquals("tok-1", terminal.get("id").asString)
+        assertEquals("dev", terminal.getAsJsonObject("result").get("text").asString)
+    }
+
+    @Test
+    fun `非 asyncCapable 保持同步单帧`() {
+        val svc = service(onDevice = deviceLeg("dev"))
+        var emitted = false
+        val out = svc.accept(AiWire.METHOD_COMPLETE, completeParams(), "caller") { emitted = true }
+        assertFalse(emitted) // 无 progressToken：不走 emit 口
+        assertEquals("dev", out!!.get("text").asString)
     }
 
     // —— ③ K22 配额事务 ——

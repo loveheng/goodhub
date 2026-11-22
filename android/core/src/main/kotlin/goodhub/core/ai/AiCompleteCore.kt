@@ -171,6 +171,8 @@ class AiCompleteService internal constructor(
     /** per-caller 档案口（null = 未接线，走装配配额；缺档案回退装配配额）。 */
     private val profileOf: ((callerKey: String) -> AiCallerProfile?)?,
     private val nowMs: () -> Long,
+    /** 供给任务池（批四：allow_deferred 冷态入池回执；null = 不收编，冷态即错误）。 */
+    private val taskPool: SupplyTaskPool? = null,
 ) {
     private val inflight = mutableMapOf<String, AiInFlight>()
     private val seq = AtomicLong(0)
@@ -187,9 +189,17 @@ class AiCompleteService internal constructor(
      * 失败抛 [McpRpcException]（-32000 + data.status 十二码——回程层统一转
      * error 帧）。非 AI method 返回 null（调用方回落既有反向钩子）。
      */
-    fun accept(method: String, params: JsonElement?, callerKeyFallback: String): JsonObject? {
+    /** 线级入口（两路反向帧汇点消费：Binder reverseHandler / HTTP onServerRequest）。
+     *  [emit] = 帧间下发通道（多帧 _async 承载批：非 null 且请求带 progressToken
+     *  时走异步分支——ack 帧即返、phase 帧下发、同 id 终帧；null = 同步单帧形状）。 */
+    fun accept(
+        method: String,
+        params: JsonElement?,
+        callerKeyFallback: String,
+        emit: ((JsonObject) -> Unit)? = null,
+    ): JsonObject? {
         if (method == AiWire.METHOD_COMPLETE) {
-            return acceptComplete(params, callerKeyFallback)
+            return acceptComplete(params, callerKeyFallback, emit)
         }
         if (method == AiWire.METHOD_CANCEL) {
             return acceptCancel(params)
@@ -198,7 +208,7 @@ class AiCompleteService internal constructor(
     }
 
     /** v1 同步受理（多帧 _async 承载挂账——见类头注）。 */
-    private fun acceptComplete(params: JsonElement?, callerKeyFallback: String): JsonObject {
+    private fun acceptComplete(params: JsonElement?, callerKeyFallback: String, emit: ((JsonObject) -> Unit)?): JsonObject {
         val callerKey = callerKeyFallback.ifEmpty { "unknown" }
         val p = if (params != null && params.isJsonObject) params.asJsonObject else JsonObject()
 
@@ -211,12 +221,91 @@ class AiCompleteService internal constructor(
             ?: throw McpRpcException(-32602, "缺少 input（待处理文本）")
         val cfg = AiCompleteConfig.fromParams(p.get("config"))
 
-        val out = execute(instruction = instruction, input = input, cfg = cfg, callerKey = callerKey)
+        // 多帧 _async 承载（emit 口批）：请求带 progressToken 且调用方有下行通道
+        // → ack 即返 + 后台受理 + phase 帧下发 + 同 id 终帧（Dart ai_complete_service
+        // _async 语义镜像）；否则同步单帧形状。
+        val progressToken = extractProgressToken(p)
+        if (emit != null && progressToken != null) {
+            emitPhase(emit, progressToken, AiWire.PHASE_STARTING_HOST, 0)
+            Thread {
+                val out = runCatching {
+                    execute(
+                        instruction = instruction,
+                        input = input,
+                        cfg = cfg,
+                        callerKey = callerKey,
+                        onPhase = { phase, progress -> emitPhase(emit, progressToken, phase, progress) },
+                    )
+                }
+                out.fold(
+                    onSuccess = { r ->
+                        emit(
+                            JsonObject().apply {
+                                addProperty("jsonrpc", "2.0")
+                                add("id", progressToken)
+                                add("result", JsonObject().apply {
+                                    addProperty("content_type", "text")
+                                    addProperty("text", r.text)
+                                    addProperty("model", r.model)
+                                })
+                            },
+                        )
+                    },
+                    onFailure = { e ->
+                        val rpc = e as? McpRpcException
+                        emit(
+                            JsonObject().apply {
+                                addProperty("jsonrpc", "2.0")
+                                add("id", progressToken)
+                                add("error", JsonObject().apply {
+                                    addProperty("code", rpc?.code ?: -32603)
+                                    addProperty("message", e.message ?: "")
+                                })
+                            },
+                        )
+                    },
+                )
+            }.apply { isDaemon = true }.start()
+            return JsonObject().apply { addProperty("_async", true) } // ack 即返
+        }
+
+        // 联合态收编（契约 0.5.0 §8.7）：allow_deferred 缺省 false = 冷态同步错误
+        //（零等待通道不装载）；true = 冷态入池回执（deferred 即「不等」语义）。
+        val allowDeferred = p.get("allow_deferred")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+        val out = execute(
+            instruction = instruction,
+            input = input,
+            cfg = cfg,
+            callerKey = callerKey,
+            allowDeferred = allowDeferred,
+        )
         return JsonObject().apply {
             addProperty("content_type", "text")
             addProperty("text", out.text)
             addProperty("model", out.model)
         }
+    }
+
+    /** params._meta.progressToken 提取（Dart isAsyncCapable 镜像：非空字符串或数字）。 */
+    private fun extractProgressToken(p: JsonObject): JsonElement? =
+        p.get("_meta")?.takeIf { it.isJsonObject }?.asJsonObject?.get("progressToken")
+            ?.takeIf { it.isJsonPrimitive && (it.asJsonPrimitive.isString && it.asString.isNotEmpty() || it.asJsonPrimitive.isNumber) }
+
+    /** phase 帧下发（Dart emitPhase 镜像：notifications/progress + _meta.phase）。 */
+    private fun emitPhase(emit: (JsonObject) -> Unit, progressToken: JsonElement, phase: String, progress: Int) {
+        emit(
+            JsonObject().apply {
+                addProperty("jsonrpc", "2.0")
+                addProperty("method", "notifications/progress")
+                add("params", JsonObject().apply {
+                    add("progressToken", progressToken)
+                    addProperty("progress", progress)
+                    add("_meta", JsonObject().apply {
+                        addProperty("phase", phase)
+                    })
+                })
+            },
+        )
     }
 
     /** ai/cancel（幂等）：命中在途 → 协作式取消并摘除；未命中/已终态 → 静默确认。 */
@@ -292,7 +381,14 @@ class AiCompleteService internal constructor(
 
     // ---- 统一核心（ai/complete 受理 + sampling 适配壳共用；D2 收敛单源） ----
 
-    private fun execute(instruction: String, input: String, cfg: AiCompleteConfig, callerKey: String): CoreCompletion {
+    private fun execute(
+        instruction: String,
+        input: String,
+        cfg: AiCompleteConfig,
+        callerKey: String,
+        onPhase: ((String, Int) -> Unit)? = null,
+        allowDeferred: Boolean = false,
+    ): CoreCompletion {
         // ⓪ per-caller 档案 gate（v1 两轴）：冻结 = UNAUTHORIZED；档案配额覆盖装配配额。
         val profile = profileOf?.invoke(callerKey)
         if (profile?.revoked == true || violations.isRevoked(callerKey)) {
@@ -318,6 +414,7 @@ class AiCompleteService internal constructor(
             )
         }
         try {
+            onPhase?.invoke(AiWire.PHASE_QUEUING, 1)
             if (effectiveQuota != null) {
                 val denial = effectiveQuota.checkFrequency(nowMs())
                 if (denial != null) {
@@ -331,10 +428,28 @@ class AiCompleteService internal constructor(
             // ④ HardwareGuard（端侧腿前置拦截；探针不可用 = 放行——「未知 ≠ 已知有害」，
             // 真保护由 :engine 运行时护栏链兜底）。
             val out = if (leg == AiRouteLeg.ON_DEVICE) {
+                onPhase?.invoke(AiWire.PHASE_LOADING_MODEL, 2)
                 hardwareGuard()
                 val device = onDevice ?: throw aiFailure(AiWire.FAIL_HOST_OFFLINE, "宿主端侧推理未装配")
+                // 联合态收编（契约 0.5.0 §8.7）：冷态 + 显式 opt-in → 原子入池回执
+                // （deferred 本身即「不等」语义；先于 fast-fail 与冷装载判定）。
+                // callerKey 必填已由受理链保证（M5：无法寻址交付不受理）。
+                if (device.availability == AiAvailability.COLD && allowDeferred && taskPool != null) {
+                    val entry = taskPool.submit(callerKey, instruction, input)
+                    if (entry != null) {
+                        return CoreCompletion(
+                            text = com.google.gson.Gson().toJson(
+                                SupplyTaskPool.deferredReceipt(entry, nowMs()),
+                            ),
+                            model = "goodhub-on-device",
+                        )
+                    }
+                    // 入池失败（per-caller/全局配额满等）回落同步错误语义（调用方自处）。
+                }
+                onPhase?.invoke(AiWire.PHASE_GENERATING, 3)
                 runLeg(device.availability, "goodhub-on-device") { device.complete(instruction, input, cfg) }
             } else {
+                onPhase?.invoke(AiWire.PHASE_GENERATING, 3)
                 runCloud(instruction, input, cfg)
             }
             // K22 频次：仅实际产出计入（受理段失败/双腿皆缺不达此处，不计）。
@@ -454,9 +569,10 @@ class AiCompleteService internal constructor(
             hardwareProbe: (() -> AiHardwareProbe?)? = null,
             profileOf: ((callerKey: String) -> AiCallerProfile?)? = null,
             nowMs: () -> Long = { System.currentTimeMillis() },
+            taskPool: SupplyTaskPool? = null,
         ) {
             _instance = AiCompleteService(
-                onDevice, cloudEngine, quota, routeResolver, hardwareProbe, profileOf, nowMs,
+                onDevice, cloudEngine, quota, routeResolver, hardwareProbe, profileOf, nowMs, taskPool,
             )
         }
 

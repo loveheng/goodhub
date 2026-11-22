@@ -133,11 +133,11 @@ class NativeShellActivity : ComponentActivity() {
                     serverKey,
                 )
             }
-            goodhub.core.mcp.SamplingRequestHandler { method, params ->
-                val ai = goodhub.core.ai.AiCompleteService.instance.accept(method, params, serverKey)
+            goodhub.core.mcp.SamplingRequestHandler { method, params, emit ->
+                val ai = goodhub.core.ai.AiCompleteService.instance.accept(method, params, serverKey, emit)
                 when {
                     ai != null -> ai
-                    sampling != null -> sampling.handle(method, params)
+                    sampling != null -> sampling.handle(method, params, null)
                     else -> throw goodhub.core.mcp.McpRpcException(-32601, "宿主未启用反向请求处理: $method")
                 }
             }

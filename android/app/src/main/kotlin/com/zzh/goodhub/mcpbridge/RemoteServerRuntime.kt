@@ -229,7 +229,7 @@ class RemoteServerRuntime(
                 client = client,
                 opsAudit = faceAudit,
                 serverRequestHandler = samplingHandlerOf?.invoke(endpoint.id)?.let { h ->
-                    goodhub.core.mcp.ServerRequestHandler { m, p -> h.handle(m, p) }
+                    goodhub.core.mcp.ServerRequestHandler { m, p -> h.handle(m, p, null) }
                 },
             )
             face.listTools()

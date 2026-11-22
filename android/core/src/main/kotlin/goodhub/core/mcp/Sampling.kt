@@ -107,7 +107,11 @@ interface SamplingEngine {
 
 /** sampling 反向请求处理器（McpClient.onServerRequest 对位）。 */
 fun interface SamplingRequestHandler {
-    fun handle(method: String, params: JsonElement?): JsonObject?
+    /**
+     * 反向请求处理（[emit] = 帧间下发通道，多帧 _async 承载批：受理链经此
+     * 下发 progress phase 帧；null = 单帧形状——调用方无下行通道时保持兼容）。
+     */
+    fun handle(method: String, params: JsonElement?, emit: ((JsonObject) -> Unit)?): JsonObject?
 }
 
 /**
@@ -126,7 +130,7 @@ fun samplingRequestHandler(
     serverKey: String,
     completeCore: SamplingCompleteCore? = null,
     now: () -> Instant = { Instant.now() },
-): SamplingRequestHandler = SamplingRequestHandler { method, params ->
+): SamplingRequestHandler = SamplingRequestHandler { method, params, _ ->
     if (method != "sampling/createMessage") {
         throw McpRpcException(-32601, "未知反向请求: $method")
     }

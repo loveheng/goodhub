@@ -247,6 +247,7 @@ class LocalPluginRuntimeTest {
             com.google.gson.JsonParser.parseString(
                 """{"messages":[{"role":"user","content":{"type":"text","text":"hi"}}]}""",
             ),
+            null,
         )
         assertTrue(answer?.get("content") != null)
     }

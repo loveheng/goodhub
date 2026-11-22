@@ -437,6 +437,10 @@ class LocalPluginTransport(
     }
 
     /** 事件扇出单点：progress 按 progressToken 过滤归属；终帧收尾对应 listener。 */
+    /** 帧间下发通道（多帧 _async 承载批：emit 口批——phase 帧经 streamListeners
+     *  按 progressToken 过滤下发；供 LocalPluginClientFactory 工厂接线 emit 用）。 */
+    fun emitFrame(frame: JsonObject) = broadcast(frame)
+
     private fun broadcast(msg: JsonObject) {
         for (l in streamListeners) {
             if (l.retired) continue
@@ -565,7 +569,12 @@ object LocalPluginClientFactory {
             // Binder 路反向应答（transport 拦截层——帧不经 core SSE 解析，回程走 answerReverse）。
             // 异常不在此吞：McpRpcException → error 帧由 transport 统一转（吞掉即丢结构化语义）。
             reverseHandlerOf?.invoke(info)?.let { h ->
-                transport.reverseHandler = { method, _, params -> h.handle(method, params) }
+                // 多帧 _async 承载（emit 口批）：恢复 id 传递（progressToken=请求
+                // id）+ emit=broadcast 下行通道（phase 帧经 streamListeners 按
+                // progressToken 过滤下发）。
+                transport.reverseHandler = { method, _, params ->
+                    h.handle(method, params) { frame -> transport.emitFrame(frame) }
+                }
             }
             goodhub.core.mcp.McpClientCore(transport)
         }

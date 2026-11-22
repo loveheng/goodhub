@@ -178,7 +178,7 @@ class LocalPluginRuntime(
                 client = client,
                 opsAudit = faceAudit,
                 serverRequestHandler = samplingHandlerOf?.invoke(info.serverId)?.let { h ->
-                    goodhub.core.mcp.ServerRequestHandler { m, p -> h.handle(m, p) }
+                    goodhub.core.mcp.ServerRequestHandler { m, p -> h.handle(m, p, null) }
                 },
             )
             face.listTools()

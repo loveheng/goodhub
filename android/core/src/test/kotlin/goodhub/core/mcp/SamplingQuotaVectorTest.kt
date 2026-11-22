@@ -89,7 +89,7 @@ class SamplingQuotaVectorTest {
     @Test
     fun handlerUnknownMethod() {
         val e = kotlin.test.assertFailsWith<McpRpcException> {
-            handler().handle("sampling/other", null)
+            handler().handle("sampling/other", null, null)
         }
         assertEquals(-32601, e.code)
     }
@@ -97,7 +97,7 @@ class SamplingQuotaVectorTest {
     @Test
     fun handlerMissingMessages() {
         val e = kotlin.test.assertFailsWith<McpRpcException> {
-            handler().handle("sampling/createMessage", JsonParser.parseString("{}"))
+            handler().handle("sampling/createMessage", JsonParser.parseString("{}"), null)
         }
         assertEquals(-32602, e.code)
     }
@@ -111,6 +111,7 @@ class SamplingQuotaVectorTest {
             handler(q).handle(
                 "sampling/createMessage",
                 JsonParser.parseString("""{"messages":[{"role":"user","content":{"type":"text","text":"hi"}}]}"""),
+                null,
             )
         }
         assertEquals(-32000, e.code)
@@ -135,6 +136,7 @@ class SamplingQuotaVectorTest {
         h.handle(
             "sampling/createMessage",
             JsonParser.parseString("""{"maxTokens":99999,"messages":[{"role":"user","content":{"type":"text","text":"hi"}}]}"""),
+            null,
         )
         assertEquals(SAMPLING_MAX_TOKENS_CAP, capturedMax) // D3 宿主 clamp
     }
@@ -157,6 +159,7 @@ class SamplingQuotaVectorTest {
         val result = h.handle(
             "sampling/createMessage",
             JsonParser.parseString("""{"messages":[{"role":"user","content":{"type":"text","text":"hi"}}]}"""),
+            null,
         )
         assertEquals("via-core", result?.get("content")?.asJsonObject?.get("text")?.asString)
         assertEquals("main", result?.get("model")?.asString)
