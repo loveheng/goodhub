@@ -198,6 +198,15 @@ class RemoteHealthWiringTest {
             assertTrue(h.notes.any { it.contains("积压请求已丢弃") && it.contains("3") })
         }
     }
+
+    @Test
+    fun `D19 订阅资源失效感知经 notifier 通告`() {
+        withTempDir { dir ->
+            val h = harness(dir)
+            h.handle.core.onResourceUpdated?.invoke("file:///doc/a.txt")
+            assertTrue(h.notes.any { it.contains("测试服务") && it.contains("数据已变更") && it.contains("file:///doc/a.txt") })
+        }
+    }
 }
 
 private fun rpcEnvelope(json: String) =

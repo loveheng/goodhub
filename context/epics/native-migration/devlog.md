@@ -82,3 +82,5 @@ last-merge: 2026-11-20
 - [2026-11-22] [验证]: gradlew :app:testDebugUnitTest + :core:test 全绿（SupplyTaskPoolTest 新增 claimNext 认领顺序/requeue 毒丸死信 2 例）
 - [2026-11-22] [变更]: 违规解冻宿主设置面收口（批五：AiViolationRegistry 治理域收尾）：① AiViolationRegistry 增解冻口 unfreeze（清冻结+计数归零）+ onFrozenChanged 持久化挂位（冻结/解冻变更即写回）+ initialFrozen 启动恢复（冻结重启不清，Dart 治理面语义）+ frozenCallers 快照渲染面；② AiCompleteService 暴露治理面 unfreezeCaller/frozenCallers + configure 增 violationRegistry 注入位；③ NativeShellActivity 接线——冻结集合与设置页治理面板同键持久化（ai.frozen.callers，FlutterSharedPreferences）+ 启动恢复；④ AiCapabilitySection 解冻按钮接 registry 单源解冻（受理链 ⓪ gate 即时生效——修复仅清 prefs 不清内存态=冻结名义解除实际仍拒的双源缺陷）
 - [2026-11-22] [验证]: gradlew :app:testDebugUnitTest + :core:test 全绿（AiViolationRegistryTest 解冻面 3 例新增：解冻清冻结并同步挂位/启动恢复/frozenCallers 快照）
+- [2026-11-22] [变更]: D19 订阅资源失效感知接线（散修批：AiCompleteCore onResourceUpdated 挂账核销）——RemoteServerRuntime.buildHealthHandle 补 core.onResourceUpdated → notifier 通告（canonical resourceStaleMessage 单源：「数据已变更，如需最新请重新读取」+ �点名 + uri）；不自动重读语义保持（仅回告）。向量：RemoteHealthWiringTest 新增 1 例（失效感知经 notifier 通告）
+- [2026-11-22] [验证]: gradlew :app:testDebugUnitTest + :core:test 全绿

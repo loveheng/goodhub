@@ -108,6 +108,10 @@ class RemoteServerRuntime(
         core.onDisconnectReport = { r ->
             notifier?.note("✂ $displayName 断连｜在途 ${r.inFlightCancelled} 个已取消（不重放）", danger = true)
         }
+        // D19 失效感知（批六：订阅资源数据变更回告——不自动重读，canonical 文本单源）。
+        core.onResourceUpdated = { uri ->
+            notifier?.note("⟳ $displayName｜${core.resourceStaleMessage}（$uri）", danger = false)
+        }
         // T4-4 积压回告（恢复成功后 backlog 清零前经此通告——canonical 文本单源）。
         core.onBacklogReport = { r ->
             notifier?.note(
