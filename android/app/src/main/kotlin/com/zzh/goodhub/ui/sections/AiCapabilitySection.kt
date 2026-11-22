@@ -170,6 +170,9 @@ private fun FrozenList(
                             PREF_AI_FROZEN_CALLERS,
                             frozen.minus(caller).toSet(),
                         ).apply()
+                    // 批五解冻面：registry 单源解冻（受理链 ⓪ gate 即时生效——
+                    // 仅清 prefs 不清内存态 = 冻结名义解除实际仍拒）。
+                    goodhub.core.ai.AiCompleteService.instance.unfreezeCaller(caller)
                     refresh()
                     onFlash?.invoke("已解冻 $caller")
                 }) {

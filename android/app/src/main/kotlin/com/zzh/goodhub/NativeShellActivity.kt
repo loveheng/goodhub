@@ -116,6 +116,15 @@ class NativeShellActivity : ComponentActivity() {
         // 池实例先行构造注入 configure；消费触发 = 冷装载就绪/Run 收尾双挂位。
         val supplyPool = goodhub.core.ai.SupplyTaskPool()
         supplyPoolRef = supplyPool
+        // 违规冻结注册表（批五解冻面）：冻结集合与设置页治理面板同键持久化
+        // （ai.frozen.callers，重启不清）；冻结/解冻变更即写回。
+        val violationRegistry = goodhub.core.ai.AiViolationRegistry(
+            onFrozenChanged = { frozen ->
+                getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                    .edit().putStringSet("ai.frozen.callers", frozen).apply()
+            },
+            initialFrozen = com.zzh.goodhub.ui.sections.readFrozenCallers(this).toSet(),
+        )
         // ai/complete 统一受理链（ai-capability-export 移植批）：sampling/ai 共享
         // 云腿（byokEngineFace 动态读面单源）+ K22 配额 + ai/cancel/抢占/死亡在途表；
         // 端侧腿经 AiOnDeviceLegAdapter 供给式桥接（批三：deviceFace 构建晚于
@@ -123,6 +132,7 @@ class NativeShellActivity : ComponentActivity() {
         goodhub.core.ai.AiCompleteService.configure(
             onDevice = com.zzh.goodhub.mcpbridge.AiOnDeviceLegAdapter { deviceFaceRef },
             taskPool = supplyPool,
+            violationRegistry = violationRegistry,
             cloudEngine = object : goodhub.core.mcp.SamplingEngine {
                 override val name: String get() = "goodhub-cloud"
                 override fun sendText(messages: List<goodhub.core.mcp.ChatMessageData>, maxTokens: Int): List<String> {

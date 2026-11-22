@@ -173,11 +173,20 @@ class AiCompleteService internal constructor(
     private val nowMs: () -> Long,
     /** 供给任务池（批四：allow_deferred 冷态入池回执；null = 不收编，冷态即错误）。 */
     private val taskPool: SupplyTaskPool? = null,
+    /** 违规计数冻结注册表（批五解冻面：null = 内建默认；生产 = 装配面注入带
+     *  持久化挂位的实例——设置页治理面板与受理链同源）。 */
+    violationRegistry: AiViolationRegistry? = null,
 ) {
     private val inflight = mutableMapOf<String, AiInFlight>()
     private val seq = AtomicLong(0)
     /** per-caller 违规计数冻结（批四：连续 BUDGET_EXCEEDED 达阈值冻结——UNAUTHORIZED）。 */
-    private val violations = AiViolationRegistry()
+    private val violations = violationRegistry ?: AiViolationRegistry()
+
+    /** 解冻（批五：唯一恢复出口=设置页治理面板——清冻结 + 计数归零）。 */
+    fun unfreezeCaller(callerKey: String) = violations.unfreeze(callerKey)
+
+    /** 冻结集合快照（设置页治理面板渲染面）。 */
+    fun frozenCallers(): Set<String> = violations.frozenCallers()
 
     /** 观测面：在途请求数（测试/QoS 断言用）。 */
     val inflightCount: Int get() = synchronized(inflight) { inflight.size }
@@ -570,9 +579,10 @@ class AiCompleteService internal constructor(
             profileOf: ((callerKey: String) -> AiCallerProfile?)? = null,
             nowMs: () -> Long = { System.currentTimeMillis() },
             taskPool: SupplyTaskPool? = null,
+            violationRegistry: AiViolationRegistry? = null,
         ) {
             _instance = AiCompleteService(
-                onDevice, cloudEngine, quota, routeResolver, hardwareProbe, profileOf, nowMs, taskPool,
+                onDevice, cloudEngine, quota, routeResolver, hardwareProbe, profileOf, nowMs, taskPool, violationRegistry,
             )
         }
 

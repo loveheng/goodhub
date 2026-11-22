@@ -16,9 +16,14 @@ package goodhub.core.ai
 class AiViolationRegistry(
     /** 连续违规冻结阈值（缺省 3 次）。 */
     private val threshold: Int = DEFAULT_THRESHOLD,
+    /** 冻结集合变更挂位（批五：解冻面同源——装配面持久化到设置页共享键；null = 内存态）。 */
+    private val onFrozenChanged: ((Set<String>) -> Unit)? = null,
+    /** 启动恢复初始冻结集（持久化集合灌入——冻结重启不清，Dart 治理面语义）。 */
+    initialFrozen: Set<String> = emptySet(),
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
 ) {
     private val counts = mutableMapOf<String, Int>()
-    private val revoked = mutableSetOf<String>()
+    private val revoked = initialFrozen.toMutableSet()
 
     /** 记一次违规：连续计数 +1，达阈值即冻结。 */
     fun noteViolation(callerKey: String) {
@@ -28,6 +33,7 @@ class AiViolationRegistry(
             counts[callerKey] = n
             if (n >= threshold) {
                 revoked.add(callerKey)
+                onFrozenChanged?.invoke(revoked.toSet())
             }
         }
     }
@@ -36,6 +42,18 @@ class AiViolationRegistry(
     fun reset(callerKey: String) {
         synchronized(this) { counts.remove(callerKey) }
     }
+
+    /** 解冻（批五：唯一恢复出口=设置页治理面板）——清冻结 + 计数归零。 */
+    fun unfreeze(callerKey: String) {
+        synchronized(this) {
+            revoked.remove(callerKey)
+            counts.remove(callerKey)
+            onFrozenChanged?.invoke(revoked.toSet())
+        }
+    }
+
+    /** 冻结集合快照（设置页治理面板渲染面）。 */
+    fun frozenCallers(): Set<String> = synchronized(this) { revoked.toSet() }
 
     /** 是否已冻结（冻结后受理链 ⓪ gate 恒 UNAUTHORIZED）。 */
     fun isRevoked(callerKey: String): Boolean = synchronized(this) { callerKey in revoked }
