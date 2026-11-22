@@ -61,6 +61,9 @@ object ChatRunExecutorFactory {
          *  use_server 成功后经此口直接落会话绑定，下一轮 sessionBinding 读到即持久。
          *  serverId=null = use_server("all") 清空=显式公共 ""。null = 不写回）。 */
         onUseServer: ((String?) -> Unit)? = null,
+        /** Skill 注册表（批六接线：非空 = activationToolSchema 下发 + composeSystemPrompt
+         *  三级 Skill 组装；null = 直通占位——语义源缺失期形状）。 */
+        skillRegistry: goodhub.core.tool.SkillRegistry? = null,
         /** 远程端点运行时（接线③：快照与本地插件合并消费——挂载/卸载下次 Run 生效）。 */
         remoteRuntime: com.zzh.goodhub.mcpbridge.RemoteServerRuntime? = null,
     ): ChatRunExecutor {
@@ -79,14 +82,22 @@ object ChatRunExecutorFactory {
                     remoteRuntime?.snapshot(),
                 )
                 val chainExecutor = buildGuardedChain(
-                    gateDelegate, memoryStore, onNotice, snapshot, sessionBinding(),
+                    gateDelegate, memoryStore, onNotice, snapshot, sessionBinding(), null, skillRegistry,
                 )
+                // 批六：三级 Skill system prompt 组装（Dart composeSystemPrompt 镜像）——
+                // base 前置 + Global/appScoped/已激活 On-Demand 分层注入 + 可激活清单。
+                val composedSystem = skillRegistry?.composeSystemPrompt(
+                    base = systemPrompt,
+                    publicServerIds = snapshot.faces.keys.filter { it !in snapshot.privateServerIds },
+                    activePrivateSlotId = sessionBinding()?.takeIf { it.isNotEmpty() },
+                ) ?: systemPrompt
                 val adapter = ChatRunEngineAdapter(
                     engineFace = engineFace,
                     tools = (if (memoryStore != null) memoryToolSchemas() else emptyList()) +
                         discoveryToolSchemas() +
+                        (skillRegistry?.let { activationToolSchema(it) } ?: emptyList()) +
                         snapshotToolSchemas(snapshot),
-                    systemPrompt = systemPrompt,
+                    systemPrompt = composedSystem,
                     userPrompt = userPrompt,
                 )
                 adapterRef[0] = adapter
@@ -145,6 +156,8 @@ object ChatRunExecutorFactory {
         sessionBound: String? = null,
         /** 外置会话豁免集（网关会话批：跨请求共享「记住该工具」，owner=网关生命周期）。 */
         sharedSessionGrants: MutableSet<String>? = null,
+        /** Skill 注册表（批六接线：null = skillActivation 直通——语义源缺失期形状）。 */
+        skillRegistry: goodhub.core.tool.SkillRegistry? = null,
     ): ToolExecutor {
         val router = goodhub.core.tool.ToolRouter(
             pluginSnapshot?.faces ?: emptyMap(),
@@ -163,8 +176,19 @@ object ChatRunExecutorFactory {
         val chain = com.zzh.goodhub.mcpbridge.composeLocalToolChain(
             connections = pluginSnapshot?.connections ?: emptyMap(),
             router = router,
-            // Skill 覆写面 / $ref 注水面未随收口批接线：直通层占位（挂位已留）。
-            skillActivation = ToolExecutorLayer { inner -> inner },
+            // 批六接线：skillRegistry 非空时 SkillActivation 层接实现（activate_skill
+            // 拦截）；null 保持直通（语义源缺失期形状）。Hydration 层另批（RefStoreCore
+            // 生产实现缺口）。
+            skillActivation = if (skillRegistry != null) {
+                ToolExecutorLayer { inner ->
+                    goodhub.core.tool.SkillActivationExecutor(
+                        inner = inner,
+                        registry = { name -> skillRegistry.activate(name) },
+                    )
+                }
+            } else {
+                ToolExecutorLayer { inner -> inner }
+            },
             hydration = ToolExecutorLayer { inner -> inner },
             gatewayFactory = { inner ->
                 PermissionGateway(
@@ -246,6 +270,27 @@ object ChatRunExecutorFactory {
             override val annotations = mapOf<String, Any?>("readOnlyHint" to true)
         },
     )
+
+    /** activate_skill 元工具声明 → CloudToolSchema（:core JsonObject 形状转换；
+     *  description 与参数 schema 原样透传——§7 L1 静默 readOnlyHint 由网关注解目录承载）。 */
+    private fun activationToolSchema(registry: goodhub.core.tool.SkillRegistry): List<CloudToolSchema> {
+        val gson = com.google.gson.Gson()
+        val s = registry.activationToolSchema()
+        val params = runCatching {
+            @Suppress("UNCHECKED_CAST")
+            gson.fromJson<Map<String, Any?>>(
+                s.getAsJsonObject("parametersSchema"),
+                MutableMap::class.java,
+            ) as? Map<String, Any?>
+        }.getOrNull() ?: emptyMap()
+        return listOf(
+            CloudToolSchema(
+                name = s.get("name").asString,
+                description = s.get("description").asString,
+                parametersSchema = params,
+            ),
+        )
+    }
 
     /** use_server 参数解析：server_id → 会话绑定目标（"all" → null 清空 = 显式公共）。
      *  仅在调用成功后调用（失败路径 isError 已把守，非法形状兜底显式公共）。 */

@@ -728,6 +728,10 @@ class NativeShellActivity : ComponentActivity() {
                 onUseServer = { target ->
                     sessionService.session.bindPrivateServer(target ?: "")
                 },
+                // Skill 注册表（批六接线：activationToolSchema 下发 + composeSystemPrompt
+                // 三级组装；来源收敛 = builtin/cow/user——CowSkillSync prompts/list
+                // 拉取面留挂账，当前空注册表=可激活清单零渲染痕迹）。
+                skillRegistry = goodhub.core.tool.SkillRegistry(),
                 // 接线③：远程端点快照合并消费（挂载/卸载下次 Run 生效）。
                 remoteRuntime = remoteRuntime,
             )
