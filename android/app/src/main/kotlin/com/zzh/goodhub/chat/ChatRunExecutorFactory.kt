@@ -1,6 +1,8 @@
 package com.zzh.goodhub.chat
 
+import com.google.gson.JsonObject
 import goodhub.core.cloud.CloudToolSchema
+import goodhub.core.tool.ToolPendingConfirmation
 import goodhub.core.loop.AgentLoop
 import goodhub.core.loop.AgentLoopEvent
 import goodhub.core.loop.ToolResult
@@ -200,9 +202,29 @@ object ChatRunExecutorFactory {
             },
             hydration = if (refStore != null) {
                 ToolExecutorLayer { inner ->
-                    // 跨源 delegate null = 无人值守 fail-closed（D4 同构口径——
-                    // 生产跨源授权面接线另批）；同源静默注水不受影响。
-                    goodhub.core.ref.HydratingExecutor(inner = inner, refStore = refStore)
+                    // 跨源 delegate（批八：L2 确认卡对接——展示注水后摘要禁盲签，
+                    // GateDelegate 同源复用；gateDelegate null = 无人值守 fail-closed，
+                    // D4 同构口径；同源静默注水不受影响）。
+                    goodhub.core.ref.HydratingExecutor(
+                        inner = inner,
+                        refStore = refStore,
+                        crossSourceDelegate = gateDelegate?.let { gate ->
+                            goodhub.core.ref.CrossSourceDelegate { handle, from, to, preview ->
+                                val args = JsonObject().apply {
+                                    addProperty("handle", handle)
+                                    addProperty("from_server", from)
+                                    addProperty("to_server", to)
+                                    addProperty("preview", preview)
+                                }
+                                gate.confirm(
+                                    ToolPendingConfirmation(
+                                        toolName = "跨源注水（$from → $to）",
+                                        argumentsJson = args.toString(),
+                                    ),
+                                ).approved
+                            }
+                        },
+                    )
                 }
             } else {
                 ToolExecutorLayer { inner -> inner }
