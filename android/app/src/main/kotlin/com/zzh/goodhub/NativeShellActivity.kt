@@ -51,6 +51,9 @@ class NativeShellActivity : ComponentActivity() {
     /** Deferred 消费执行器挂位（批四后续：入池任务 claim→执行→交付）。 */
     private var supplyPoolRef: goodhub.core.ai.SupplyTaskPool? = null
     private var deferredExecutor: com.zzh.goodhub.mcpbridge.AiDeferredTaskExecutor? = null
+    /** Skill 注册表常驻实例（批六：RemoteServerRuntime CoW 注册与 cloudDirect
+     *  composeSystemPrompt 同源——双实例即注册/激活分裂）。 */
+    private val skillRegistryRef = goodhub.core.tool.SkillRegistry()
 
     /** Deferred 排空触发（黄金窗口消费：后台线程——generateStream 阻塞数秒）。 */
     private fun drainDeferredTasks() {
@@ -210,6 +213,7 @@ class NativeShellActivity : ComponentActivity() {
         )
         val remoteRuntime = com.zzh.goodhub.mcpbridge.RemoteServerRuntime(
             store = remoteStore,
+            skillRegistry = skillRegistryRef,
             clientFactory = { endpoint, apiKey ->
                 goodhub.core.mcp.McpClientCore(
                     com.zzh.goodhub.mcpbridge.HttpTransportMirror(endpoint, apiKey),
@@ -731,7 +735,7 @@ class NativeShellActivity : ComponentActivity() {
                 // Skill 注册表（批六接线：activationToolSchema 下发 + composeSystemPrompt
                 // 三级组装；来源收敛 = builtin/cow/user——CowSkillSync prompts/list
                 // 拉取面留挂账，当前空注册表=可激活清单零渲染痕迹）。
-                skillRegistry = goodhub.core.tool.SkillRegistry(),
+                skillRegistry = skillRegistryRef,
                 // 接线③：远程端点快照合并消费（挂载/卸载下次 Run 生效）。
                 remoteRuntime = remoteRuntime,
             )

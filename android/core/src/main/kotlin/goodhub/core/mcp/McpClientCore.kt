@@ -270,6 +270,40 @@ class McpClientCore(private val transport: TransportMirror) {
         }
     }
 
+    /** prompts/list 清单（CoW 模板源，含版本元数据；支持 nextCursor 分页拉全）。
+     *  Tier 2 无此能力——调用方按 capabilities（hasPrompts）先判再调。 */
+    fun listPrompts(): List<JsonObject> {
+        val out = mutableListOf<JsonObject>()
+        var cursor: String? = null
+        do {
+            val params = cursor?.let { JsonObject().apply { addProperty("cursor", it) } }
+            val result = call("prompts/list", params) ?: return emptyList()
+            if (!result.isJsonObject) return emptyList()
+            val obj = result.asJsonObject
+            obj.get("prompts")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?.forEach { e -> if (e.isJsonObject) out.add(e.asJsonObject) }
+            cursor = obj.get("nextCursor")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        } while (cursor != null)
+        return out
+    }
+
+    /** prompts/get 原文通道（不传 arguments → server 回未渲染模板，CoW 同步用）。 */
+    fun getPromptRaw(name: String): String {
+        val result = call(
+            "prompts/get",
+            JsonObject().apply { addProperty("name", name) },
+        ) ?: throw McpProtocolException("prompts/get result is null")
+        if (!result.isJsonObject) throw McpProtocolException("prompts/get result is not an object")
+        val messages = result.asJsonObject.get("messages")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?: throw McpProtocolException("prompts/get missing messages")
+        val first = messages.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: throw McpProtocolException("prompts/get missing messages")
+        val content = first.get("content")?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: throw McpProtocolException("prompts/get message missing content")
+        return content.get("text")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+            ?: throw McpProtocolException("prompts/get message missing text")
+    }
+
     /**
      * 反向请求回程（语义源 mcp_client.dart _answerServerRequest，逐位镜像）：
      * handler result → result 帧；McpRpcException → error 帧（code/message/data

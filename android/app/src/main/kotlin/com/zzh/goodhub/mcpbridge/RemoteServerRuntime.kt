@@ -39,6 +39,8 @@ class RemoteServerRuntime(
     /** sampling 反向处理器供给（反向 sampling 接线批：per-serverKey 配额分池；null = 反向帧 -32601 拒绝）。 */
     private val samplingHandlerOf: ((serverId: String) -> goodhub.core.mcp.SamplingRequestHandler?)? = null,
     private val notifier: Notifier? = null,
+    /** Skill 注册表（批六：mountOne 成功后 CoW 同步 prompts → appScoped 注册；null = 不收编）。 */
+    private val skillRegistry: goodhub.core.tool.SkillRegistry? = null,
     /** 健康调度开关（健康调度批：HTTP 轮询端点周期心跳 + offline→online 重连；测试注入关闭）。 */
     private val healthEnabled: Boolean = true,
     /** 变更时钟（UI 重扫 + 装配消费共用；差分刷新递增）。 */
@@ -259,6 +261,38 @@ class RemoteServerRuntime(
                 )
             }
             notifier?.note("✓ 已连接 ${endpoint.name}$capsVersion｜ 自动挂载", danger = false)
+            // CoW 模板同步（批六：prompts/list → appScoped Skill 注册；hasPrompts
+            // 门控 + 撞名跳过通告——skillRegistry 非空才收编）。
+            if (caps.hasPrompts && skillRegistry != null) {
+                val mirror = object : CowClientMirror {
+                    override val capsHasPrompts = true
+                    override fun sync(): List<CowSyncItem> =
+                        client.listPrompts().mapNotNull { p ->
+                            val name = p.get("name")
+                                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                                ?: return@mapNotNull null
+                            val content = runCatching { client.getPromptRaw(name) }.getOrNull()
+                                ?: return@mapNotNull null
+                            CowSyncItem(skillName = "cow/$name", content = content)
+                        }
+                }
+                CowSkillSync.syncAll(
+                    clients = mapOf(endpoint.id to mirror),
+                    skills = { name, content ->
+                        skillRegistry.register(
+                            goodhub.core.tool.Skill(
+                                name = name,
+                                scope = goodhub.core.tool.SkillScope.appScoped,
+                                description = name,
+                                content = content,
+                                source = goodhub.core.tool.SkillSource.cow,
+                                serverId = endpoint.id,
+                            ),
+                        )
+                    },
+                    note = { msg, danger -> notifier?.note(msg, danger = danger) },
+                )
+            }
             true
         } catch (e: Exception) {
             // F3：失败路径必须 close（泄连接防回归）+ 通告 + 继续挂其余。
