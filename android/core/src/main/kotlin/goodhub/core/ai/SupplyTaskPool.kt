@@ -110,6 +110,35 @@ class SupplyTaskPool(
         return e
     }
 
+    /** 认领最旧 queued（Dart claimNext 镜像：顺风车/黄金窗口排空用，无 caller
+     *  过滤——消费执行器以宿主身份消费，交付仍按 entry.callerKey 寻址）。 */
+    fun claimNext(): SupplyTaskEntry? {
+        purgeExpired()
+        val e = entries.firstOrNull {
+            it.status == SupplyTaskStatus.queued && !it.expired(nowMs())
+        } ?: return null
+        e.status = SupplyTaskStatus.running
+        persist()
+        return e
+    }
+
+    /** 回池尾（K11 抢占/执行失败，Dart requeue 镜像）：retries 累计；达到 3 次
+     *  上限转 failedExhausted（毒丸防线）。返回 true = 已回池；false = 已转死信
+     *  （消费执行器应停止对该任务的重排）。 */
+    fun requeue(taskId: String, reason: String): Boolean {
+        val e = entries.firstOrNull { it.taskId == taskId } ?: return false
+        e.retries += 1
+        e.status = SupplyTaskStatus.queued
+        if (e.retries >= 3) {
+            e.status = SupplyTaskStatus.failedExhausted
+            e.failReason = "连续失败/抢占 ${e.retries} 次（毒丸防线）"
+            persist()
+            return false
+        }
+        persist()
+        return true
+    }
+
     /** 产物交付（running → pendingDelivery → delivered；callerKey 过滤 M5）。 */
     fun markDelivered(callerKey: String, taskId: String, result: String): Boolean {
         val e = entries.firstOrNull {

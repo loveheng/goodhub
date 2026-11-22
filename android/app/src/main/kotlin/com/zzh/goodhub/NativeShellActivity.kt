@@ -48,6 +48,15 @@ class NativeShellActivity : ComponentActivity() {
     /** 端侧引擎面 holder（批三：AiCompleteService.configure 装配早于 buildChatSource
      *  构建——经此 holder 供给式桥接 onDevice 腿；null = 端侧未挂载=UNAVAILABLE）。 */
     private var deviceFaceRef: com.zzh.goodhub.mcpbridge.EngineDeviceFace? = null
+    /** Deferred 消费执行器挂位（批四后续：入池任务 claim→执行→交付）。 */
+    private var supplyPoolRef: goodhub.core.ai.SupplyTaskPool? = null
+    private var deferredExecutor: com.zzh.goodhub.mcpbridge.AiDeferredTaskExecutor? = null
+
+    /** Deferred 排空触发（黄金窗口消费：后台线程——generateStream 阻塞数秒）。 */
+    private fun drainDeferredTasks() {
+        val executor = deferredExecutor ?: return
+        Thread { executor.drain() }.apply { isDaemon = true }.start()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,12 +112,17 @@ class NativeShellActivity : ComponentActivity() {
         // 统一受理链（ai/complete 原语、per-caller 档案、死亡打断）归 ai-capability-export
         // 移植批——当前 D2 引擎直连路径（Dart 过渡期同构，生产装配禁长期双路径钉住）。
         val samplingQuota = goodhub.core.mcp.SamplingQuota()
+        // Deferred 消费执行器挂位（批四后续：SupplyTaskPool 入池任务的实际执行/交付）——
+        // 池实例先行构造注入 configure；消费触发 = 冷装载就绪/Run 收尾双挂位。
+        val supplyPool = goodhub.core.ai.SupplyTaskPool()
+        supplyPoolRef = supplyPool
         // ai/complete 统一受理链（ai-capability-export 移植批）：sampling/ai 共享
         // 云腿（byokEngineFace 动态读面单源）+ K22 配额 + ai/cancel/抢占/死亡在途表；
         // 端侧腿经 AiOnDeviceLegAdapter 供给式桥接（批三：deviceFace 构建晚于
         // configure，经 deviceFaceRef holder 注入）；多帧 _async / 档案违规面挂账。
         goodhub.core.ai.AiCompleteService.configure(
             onDevice = com.zzh.goodhub.mcpbridge.AiOnDeviceLegAdapter { deviceFaceRef },
+            taskPool = supplyPool,
             cloudEngine = object : goodhub.core.mcp.SamplingEngine {
                 override val name: String get() = "goodhub-cloud"
                 override fun sendText(messages: List<goodhub.core.mcp.ChatMessageData>, maxTokens: Int): List<String> {
@@ -607,6 +621,13 @@ class NativeShellActivity : ComponentActivity() {
             // 批三：端侧腿供给式桥接（AiCompleteService.configure 先于本段装配，
             // holder 注入使 onDevice 腿在 deviceFace 就绪后即生效）。
             deviceFaceRef = deviceFace
+            // Deferred 消费执行器构造（批四后续）：端侧算力面就绪即排空一次
+            // （黄金窗口消费：冷装载完成后池中 queued 任务立即可执行）。
+            val deferred = deferredExecutor ?: com.zzh.goodhub.mcpbridge.AiDeferredTaskExecutor(
+                pool = supplyPoolRef ?: goodhub.core.ai.SupplyTaskPool(),
+                deviceFace = deviceFace,
+            ).also { deferredExecutor = it }
+            drainDeferredTasks()
             // 混合引擎面（探针→判定→冷装载→云腿/端腿分派；断网探测走系统连接面）。
             val hybridFace = com.zzh.goodhub.mcpbridge.HybridEngineFace(
                 controller = goodhub.core.runtime.DegradationController(),
@@ -754,6 +775,8 @@ class NativeShellActivity : ComponentActivity() {
                         GatewayForegroundService.start(applicationContext)
                     } else {
                         GatewayForegroundService.stop(applicationContext)
+                        // Run 收尾 = 引擎空闲黄金窗口：排空 Deferred 池中任务。
+                        drainDeferredTasks()
                     }
                 },
             )
