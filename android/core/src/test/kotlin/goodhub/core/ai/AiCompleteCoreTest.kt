@@ -78,6 +78,61 @@ class AiCompleteCoreTest {
         assertEquals(AiWire.FAIL_BUDGET_EXCEEDED, status(e))
     }
 
+    // —— 批四：违规计数冻结（连续 BUDGET_EXCEEDED 达阈值 → UNAUTHORIZED）——
+
+    @Test
+    fun `连续超预算达阈值冻结为 UNAUTHORIZED`() {
+        val svc = service()
+        val big = "a".repeat(128 * 1024 + 1)
+        repeat(3) {
+            val e = runCatching { svc.accept(AiWire.METHOD_COMPLETE, completeParams(input = big), "caller") }
+                .exceptionOrNull()!!
+            assertEquals(AiWire.FAIL_BUDGET_EXCEEDED, status(e))
+        }
+        // 第 4 次（含合规请求）：冻结 gate 先于预算判定 → UNAUTHORIZED。
+        val e4 = runCatching { svc.accept(AiWire.METHOD_COMPLETE, completeParams(), "caller") }
+            .exceptionOrNull()!!
+        assertEquals(AiWire.FAIL_UNAUTHORIZED, status(e4))
+    }
+
+    @Test
+    fun `成功调用打断违规连续性`() {
+        val svc = service()
+        val big = "a".repeat(128 * 1024 + 1)
+        repeat(2) {
+            runCatching { svc.accept(AiWire.METHOD_COMPLETE, completeParams(input = big), "caller") }
+        }
+        // 中间成功产出（同 callerKey）→ 连续性打断。
+        assertTrue(
+            runCatching { svc.accept(AiWire.METHOD_COMPLETE, completeParams(), "caller") }.isSuccess,
+        )
+        // 再两次超预算未达阈值 3（连续计数已被重置）。
+        repeat(2) {
+            val e = runCatching { svc.accept(AiWire.METHOD_COMPLETE, completeParams(input = big), "caller") }
+                .exceptionOrNull()!!
+            assertEquals(AiWire.FAIL_BUDGET_EXCEEDED, status(e))
+        }
+        // 合规请求仍正常受理（未冻结）。
+        assertTrue(
+            runCatching { svc.accept(AiWire.METHOD_COMPLETE, completeParams(), "caller") }.isSuccess,
+        )
+    }
+
+    @Test
+    fun `caller 间冻结隔离`() {
+        val svc = service()
+        val big = "a".repeat(128 * 1024 + 1)
+        repeat(3) {
+            runCatching { svc.accept(AiWire.METHOD_COMPLETE, completeParams(input = big), "caller-A") }
+        }
+        // caller-A 已冻结；caller-B 不受牵连。
+        val eA = runCatching { svc.accept(AiWire.METHOD_COMPLETE, completeParams(), "caller-A") }
+            .exceptionOrNull()!!
+        assertEquals(AiWire.FAIL_UNAUTHORIZED, status(eA))
+        val okB = runCatching { svc.completeCore(instruction = "总结", input = "正文") }
+        assertTrue(okB.isSuccess)
+    }
+
     // —— ③ K22 配额事务 ——
 
     @Test

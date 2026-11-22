@@ -174,6 +174,8 @@ class AiCompleteService internal constructor(
 ) {
     private val inflight = mutableMapOf<String, AiInFlight>()
     private val seq = AtomicLong(0)
+    /** per-caller 违规计数冻结（批四：连续 BUDGET_EXCEEDED 达阈值冻结——UNAUTHORIZED）。 */
+    private val violations = AiViolationRegistry()
 
     /** 观测面：在途请求数（测试/QoS 断言用）。 */
     val inflightCount: Int get() = synchronized(inflight) { inflight.size }
@@ -293,13 +295,14 @@ class AiCompleteService internal constructor(
     private fun execute(instruction: String, input: String, cfg: AiCompleteConfig, callerKey: String): CoreCompletion {
         // ⓪ per-caller 档案 gate（v1 两轴）：冻结 = UNAUTHORIZED；档案配额覆盖装配配额。
         val profile = profileOf?.invoke(callerKey)
-        if (profile?.revoked == true) {
+        if (profile?.revoked == true || violations.isRevoked(callerKey)) {
             throw aiFailure(AiWire.FAIL_UNAUTHORIZED, "本应用的 AI 借用权限已被冻结（连续内容违规）——可在 GoodHub 设置中申请解冻")
         }
         val effectiveQuota = profile?.quota ?: quota
 
-        // ① 文本预算（128KB 线；UTF-8 字节口径）。
+        // ① 文本预算（128KB 线；UTF-8 字节口径）。超线 = 调用方侧违规（计数→冻结）。
         if (input.toByteArray(Charsets.UTF_8).size > K_AI_INPUT_MAX_BYTES) {
+            violations.noteViolation(callerKey)
             throw aiFailure(
                 AiWire.FAIL_BUDGET_EXCEEDED,
                 "输入超 128KB 预算线（诚实降级：超线请求禁静默截断产废文）——请分段处理",
@@ -336,6 +339,8 @@ class AiCompleteService internal constructor(
             }
             // K22 频次：仅实际产出计入（受理段失败/双腿皆缺不达此处，不计）。
             effectiveQuota?.countOutput(nowMs())
+            // 违规计数：成功产出清零连续违规（「连续」= 中间无成功）。
+            violations.reset(callerKey)
             return out
         } finally {
             effectiveQuota?.release()
