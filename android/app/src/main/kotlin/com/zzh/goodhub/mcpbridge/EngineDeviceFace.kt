@@ -52,6 +52,9 @@ class EngineDeviceFace(
     private val epochWaitTimeoutMs: Long = 30_000L,
     /** 就绪闸等待上界（生产 = EngineClient.READY_WAIT_MS；测试注入短值）。 */
     private val readyWaitMs: Long = EngineClient.READY_WAIT_MS,
+    /** 等闸失败重连钩子（TTL 驱逐 noteGone 后无人重放 noteReady——重放 bind 走
+     * onServiceConnected → initEngine → noteReady 恢复；null = 不重连）。 */
+    private val reconnect: (() -> Unit)? = null,
     /** 时钟注入面（测试）。 */
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val sleepMs: (Long) -> Unit = { Thread.sleep(it) },
@@ -88,7 +91,11 @@ class EngineDeviceFace(
         lastUnavailable = null
         lastFailure = null
         // ① 就绪闸（bind 时序竞态收口）：未就绪 = 端侧不可用（空产出 + 归因，
-        // DeviceLeg 按 EngineDied 切云）。
+        // DeviceLeg 按 EngineDied 切云）。等闸失败先重放 bind 再等一轮（同 enable
+        // 口径：TTL 驱逐后 gate 不重试永不恢复）。
+        if (readyGate.waitReady(readyWaitMs) == null && reconnect != null) {
+            reconnect.invoke()
+        }
         if (readyGate.waitReady(readyWaitMs) == null) {
             return unavailable("端侧引擎未就绪（连接或握手超时）")
         }
@@ -323,6 +330,11 @@ class EngineDeviceFace(
             ?: throw DeviceLoadCoordinator.OnDeviceLoadException(
                 "端侧模型未导入（资源中心 → 端侧模型）", degraded = false, retryable = false,
             )
+        // 等闸失败先重放 bind（幂等重连 → initEngine → noteReady）再等一轮——
+        // TTL 驱逐 noteGone 后 gate 永不自行恢复，此重试是端侧存活的唯一通道。
+        if (readyGate.waitReady(readyWaitMs) == null && reconnect != null) {
+            reconnect.invoke()
+        }
         if (readyGate.waitReady(readyWaitMs) == null) {
             throw DeviceLoadCoordinator.OnDeviceLoadException(
                 "端侧引擎未连接", degraded = true, retryable = true,

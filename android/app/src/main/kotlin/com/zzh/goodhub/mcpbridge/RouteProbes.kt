@@ -30,6 +30,9 @@ object RouteProbes {
         val requirement: CapabilityRouter.Requirement,
         val deviceCold: Boolean,
         val wantDevice: Boolean,
+        /** 用户显式「优先端侧」（与 wantDevice 的派生混合判据区分——分派层
+         *  显式降级禁切云的判据源）。 */
+        val preferOnDevice: Boolean,
         val foreground: Boolean,
         val subject: CapabilityRouter.CallerSubject,
         val selectedModel: ModelOption?,
@@ -91,9 +94,15 @@ object RouteProbes {
             }
         }
         // —— 判据声明（S14：显式 requirement 优先，缺省按请求形状推导）——
+        // 2026-12-17 修「选端侧模型后无法使用」：宿主声明工具面时端侧单轮无
+        // 工具 → 声明侧 BLOCK 强制云端，preferOnDevice 形同虚设。用户显式选
+        // 「优先端侧」= 接受端侧局限（工具执行不了即纯文本回）——声明面按
+        // 端侧可服务处理，BLOCK 让位。
         val requirement = CapabilityRouter.deriveChatRequirement(
             toolCount = if (hasTools) 1 else 0,
-            deviceToolPolicy = if (deviceToolPolicyOk != null) {
+            deviceToolPolicy = if (preferOnDevice) {
+                { _ -> true }
+            } else if (deviceToolPolicyOk != null) {
                 { _ -> deviceToolPolicyOk }
             } else null,
         )
@@ -151,6 +160,7 @@ object RouteProbes {
             requirement = requirement,
             deviceCold = deviceCold,
             wantDevice = wantDevice,
+            preferOnDevice = preferOnDevice,
             foreground = foreground,
             subject = subject,
             selectedModel = selectedModel,

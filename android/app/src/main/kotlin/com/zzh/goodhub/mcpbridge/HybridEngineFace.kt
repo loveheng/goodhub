@@ -169,6 +169,14 @@ class HybridEngineFace(
                     // 场景 B 暂存 / 终态装载失败：本轮显式收口不切云。
                     throw InferenceException(load.exception)
                 DeviceLoadCoordinator.Result.CloudFallback -> {
+                    // 2026-12-18 用户拍板：显式「优先端侧」下装载失败不静默切云——
+                    // 模型切换必须主动提醒，禁无声降级（自动模式仍产出优先切云）。
+                    if (probes.preferOnDevice) {
+                        throw InferenceException(
+                            "端侧引擎暂不可用（你已选择优先端侧，本轮未自动切换云端）" +
+                                "——可在模型面板切回「自动（云端优先）」或稍后重试",
+                        )
+                    }
                     // 场景 C 可自愈类：降级云端完成本轮（产出优先）。
                     val c = cloud ?: throw InferenceException(
                         "端侧加载失败且云端未配置——请检查云端引擎配置后重试",
