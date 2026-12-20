@@ -1,0 +1,15 @@
+{
+  "name": "page-update",
+  "steps": [
+    {"name": "open-update", "action": "shell_navigate", "args": {"page": "UPDATE"},
+     "expect": {"node": "/shell/update"}},
+    {"name": "version-section", "action": "ui_contains", "args": {"text": "当前版本", "minCount": 1},
+     "expect": {}},
+    {"name": "source-section", "action": "ui_contains", "args": {"text": "更新源", "minCount": 1},
+     "expect": {}},
+    {"name": "save-button-present", "action": "ui_contains", "args": {"text": "保存更新源", "minCount": 1},
+     "expect": {}},
+    {"name": "back-home", "action": "shell_home", "args": {},
+     "expect": {"node": "/shell/chat"}}
+  ]
+}

@@ -174,6 +174,10 @@ last-merge: 2026-11-20
 
 ## 待归并（inbox）
 
+- [compose-UI] 详情页采用操作 toast「操作失败：The coroutine scope left the composition」但 DB 落库成功且无 vault-detail-bug 日志 ➔ compose-runtime LeftCompositionCancellationException（LazyColumn 项离组取消组合绑定 scope 的在途协程）被 DetailCommands.run catch(Exception) 捕获——CancellationException 是 Exception 子类，正常取消被伪装成业务失败；空堆栈+取消后 resume 才抛，解释「落库成功仍报错」「无日志」两怪象 ➔ suspend 命令封装层 catch(Exception) 前必须先重抛 CancellationException（DetailPage.kt DetailCommands.run）；用户显式确认后的写库包 withContext(NonCancellable) 防离组丢写；回归钉子=DetailPage.kt catch 顺序 (Ref: compose-runtime LeftCompositionCancellationException) (Ref: emulator-qa)
+
+- [McpBinder生命周期] 重连后 _async 工具 binder 抛 RejectedExecutionException（ThreadPoolExecutor Terminated），宿主侧报「response is not a JSON object」 进程级单例（AppGraph.mcpEngine）的 executor 被组件级 onDestroy dispose 误杀，单例不重建 service onDestroy 不得 dispose 进程级单例资源——单例生命周期随进程；回归锚 = 联调 ai_suggest_tags ok=true + onHostAnswerReverse 回程帧 (Ref: emulator-qa)
+
 - [android-concurrency] 现象: Binder 传输 send 全部 'binder call 超时'——挂起请求永不执行，冷启动看门狗也不触发 | 根因: 状态迁移双写——submitAndWait 预置 state=CONNECTING 后调 startBind，而 startBind 的在途守卫（READY||CONNECTING→return）判定「已在途」直接 return，bind 永不发生；看门狗也随守卫 early-return 被跳过（schedule 在守卫之后） | 处置: 状态迁移归 startBind 单源——调用方（IDLE/DEAD 分支）只入队不碰状态，CONNECTING 迁移与守卫同点内聚；同类结构坑 = 「调用方预备状态 + 被调方守卫判预备态」必挂死，迁移权唯一 owner 化 | 回归: android/app/src/test/kotlin/com/zzh/goodhub/mcpbridge/LocalPluginTransportTest.kt（sync call roundtrip / pending queue flush / cold start timeout 三例——撤单源修复即红） (Ref: native-migration) (Ref: native-migration)
 
 - [android-jvm] 现象: JVM 单测批量失败 java.lang.NullPointerException: Cannot invoke org.json.JSONObject.put(...) return value is null（仅写路径用例红） | 根因: :app unitTests.isReturnDefaultValues=true 下 android.jar 的 org.json 是无实现桩——方法全部返回默认值 null，JSONObject 构造/put 链式调用即 NPE；与 Robolectric 无关（plain JUnit 同炸） | 处置: 持久化桥 JSON 面一律用 Gson（com.google.code.gson，:app 依赖自持——:core 的 implementation 不传递；版本对齐 2.11.0），禁在 JVM 单测可达路径引 org.json | 回归: android/app/src/test/kotlin/com/zzh/goodhub/mcpbridge/PluginTrustStoreTest.kt（corruptPayloadDegradesToEmptyWhitelist 等写路径 9 例——撤 Gson 换 org.json 即红） (Ref: native-migration) (Ref: native-migration)

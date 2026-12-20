@@ -1,5 +1,6 @@
 package com.zzh.goodhub.debug
 
+import androidx.activity.ComponentActivity
 import com.appdebugbridge.DebugBridge
 import com.appdebugbridge.DebugLogEntry
 import com.appdebugbridge.DebugLogSink
@@ -14,7 +15,9 @@ import com.appdebugbridge.actions.ActionResult
 import com.appdebugbridge.capabilities.CapabilityRegistry
 import com.appdebugbridge.capabilities.ActionInvocation
 import com.appdebugbridge.capabilities.EdgeKind
+import com.appdebugbridge.capabilities.InPageFeature
 import com.appdebugbridge.capabilities.PrimaryDomain
+import com.appdebugbridge.capabilities.RiskLevel
 import com.appdebugbridge.capabilities.SceneType
 import com.appdebugbridge.capabilities.SubFeatureNode
 import com.appdebugbridge.capabilities.TransitionEdge
@@ -37,6 +40,7 @@ import com.zzh.goodhub.ui.theme.AppThemeController
  * |---|---|---|
  * | debugNodeProvider/nodeSource/actionDriver | Compose 语义树投影 | 统一节点源（P0-1），观测+动作双面同树 |
  * | actionHandler | DebugActions::execute | 内置语义动作执行（shell_* 自定义动作走 registry 优先分派） |
+ * | backDispatcherProvider | 栈顶 Activity 的 OnBackPressedDispatcher | 0.5.4+：Compose `BackHandler` / `ModalBottomSheet` 先消费 `back`，未消费再回落 Activity finish |
  * | capabilityRegistry | 壳导航能力图 + shell_* 三动作 | capabilities/plan/runs 编排面（此前 501） |
  * | currentNodeProvider | ShellNavBus.top 映射 | 编排 settle 定位（此前缺席 → settle_degraded） |
  * | stateRevisionProvider | StateRevisionCounter | 落定校验/缓存失效/乐观锁（此前缺席恒 0） |
@@ -79,6 +83,9 @@ object DebugBridgeWiring {
             // 动作面与观测面共享同一棵投影树（README 漏接线警戒：两处都必须喂）
             nodeProvider = { app.currentActivity?.let { collectNodes(it) } ?: emptyList() },
             actionDriver = com.appdebugbridge.ui.ActionDriver.COMPOSE_SEMANTICS,
+            // 0.5.4+：壳内 ModalBottomSheet / BackHandler 由 Compose 先消费返回键，
+            // 未注入时 0.5.2 走 Activity fallback 会直接 finish 整个壳 Activity。
+            backDispatcherProvider = { (app.currentActivity as? ComponentActivity)?.onBackPressedDispatcher },
             routeRegistry = DebugRouteRegistry(
                 mapOf(
                     "home" to {
@@ -206,6 +213,7 @@ object DebugBridgeWiring {
                 nodeId = DebugNavGraph.nodeIdOf(page),
                 name = page.title,
                 sceneType = SceneType.PAGE,
+                inPageFeatures = inPageFeaturesFor(page),
                 edges = listOf(
                     popBackEdge(pageKey = page.name.lowercase(), from = DebugNavGraph.nodeIdOf(page)),
                     TransitionEdge(
@@ -260,6 +268,118 @@ object DebugBridgeWiring {
         expectedNode = null,
         description = "弹出栈顶（动态回退）",
     )
+
+    /**
+     * 页内能力声明（InPageFeature = capabilityCatalog 的 featureIds 数据源）：
+     * 声明意图与锚点动作供外部 planner/Runner 按 featureIds 建模深功能回归；
+     * 风险分级按 SDK C8 口径——MUTATING/DESTRUCTIVE 仅声明供拦截，编排侧默认不自动执行。
+     */
+    private fun inPageFeaturesFor(page: ShellPage): List<InPageFeature> = when (page) {
+        ShellPage.SETTINGS -> listOf(
+            InPageFeature(
+                id = "settings.theme.switch",
+                name = "主题模式切换（暗/亮/暖）",
+                actions = listOf(
+                    ActionInvocation(
+                        actionId = "tap_node",
+                        staticArgs = mapOf("text" to "暗色"),
+                        isIdempotent = true,
+                    ),
+                ),
+                isIdempotent = true,
+            ),
+            InPageFeature(
+                id = "settings.residency.switch",
+                name = "端侧驻留策略切换（常驻/即时卸载/智能）",
+                actions = listOf(
+                    ActionInvocation(
+                        actionId = "tap_node",
+                        staticArgs = mapOf("text" to "常驻"),
+                        isIdempotent = true,
+                    ),
+                ),
+                isIdempotent = true,
+            ),
+            InPageFeature(
+                id = "settings.battery.whitelist",
+                name = "跳转系统电池优化白名单设置",
+                actions = listOf(
+                    ActionInvocation(
+                        actionId = "tap_node",
+                        staticArgs = mapOf("text" to "去设置"),
+                        isIdempotent = false,
+                    ),
+                ),
+            ),
+            InPageFeature(
+                id = "settings.runtime.uninstall",
+                name = "卸载端侧运行库",
+                actions = listOf(
+                    ActionInvocation(
+                        actionId = "tap_node",
+                        staticArgs = mapOf("text" to "卸载"),
+                        isIdempotent = false,
+                    ),
+                ),
+                riskLevel = RiskLevel.DESTRUCTIVE,
+            ),
+            InPageFeature(
+                id = "settings.pcgateway.regenToken",
+                name = "重新生成 PC 配对 Token（旧 Token 立即失效）",
+                actions = listOf(
+                    ActionInvocation(
+                        actionId = "tap_node",
+                        staticArgs = mapOf("text" to "重新生成"),
+                        isIdempotent = false,
+                    ),
+                ),
+                riskLevel = RiskLevel.MUTATING,
+            ),
+        )
+        ShellPage.RESOURCE_CENTER -> listOf(
+            InPageFeature(
+                id = "resource.tab.switch",
+                name = "资源分类 Tab 切换（文件/端侧模型/云端引擎/节点与插件）",
+                actions = listOf(
+                    ActionInvocation(
+                        actionId = "tap_node",
+                        staticArgs = mapOf("text" to "端侧模型"),
+                        isIdempotent = true,
+                    ),
+                ),
+                isIdempotent = true,
+            ),
+        )
+        ShellPage.MEMORY_BOARD -> listOf(
+            InPageFeature(
+                id = "memory.tab.switch",
+                name = "记忆板分栏切换（记忆条目/踩坑教训/操作审计/提示词）",
+                actions = listOf(
+                    ActionInvocation(
+                        actionId = "tap_node",
+                        staticArgs = mapOf("text" to "踩坑教训"),
+                        isIdempotent = true,
+                    ),
+                ),
+                isIdempotent = true,
+            ),
+        )
+        ShellPage.UPDATE -> listOf(
+            InPageFeature(
+                id = "update.check",
+                name = "检查更新（触发更新源网络请求）",
+                actions = listOf(
+                    ActionInvocation(
+                        actionId = "tap_node",
+                        staticArgs = mapOf("text" to "检查更新"),
+                        isIdempotent = false,
+                    ),
+                ),
+                riskLevel = RiskLevel.MUTATING,
+            ),
+        )
+        ShellPage.TASK_LEDGER -> emptyList()
+    }
 
     private fun registerShellActions(registry: CapabilityRegistry) {
         registry.actionRegistry.register(

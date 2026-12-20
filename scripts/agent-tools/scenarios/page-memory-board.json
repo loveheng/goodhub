@@ -1,0 +1,21 @@
+{
+  "name": "page-memory-board",
+  "steps": [
+    {"name": "open-memory-board", "action": "shell_navigate", "args": {"page": "MEMORY_BOARD"},
+     "expect": {"node": "/shell/memory_board", "ui": {"text": "记忆板"}}},
+    {"name": "entries-loaded", "action": "ui_contains", "args": {"text": "用户偏好深色主题", "minCount": 1},
+     "expect": {}},
+    {"name": "tap-lessons-tab", "action": "tap_node", "args": {"text": "踩坑教训"},
+     "expect": {}},
+    {"name": "tap-audit-tab", "action": "tap_node", "args": {"text": "操作审计"},
+     "expect": {}},
+    {"name": "tap-prompts-tab", "action": "tap_node", "args": {"text": "提示词"},
+     "expect": {}},
+    {"name": "back-entries-tab", "action": "tap_node", "args": {"text": "记忆条目"},
+     "expect": {}},
+    {"name": "entry-visible-again", "action": "ui_contains", "args": {"text": "mem_001", "minCount": 1},
+     "expect": {}},
+    {"name": "back-home", "action": "shell_home", "args": {},
+     "expect": {"node": "/shell/chat"}}
+  ]
+}

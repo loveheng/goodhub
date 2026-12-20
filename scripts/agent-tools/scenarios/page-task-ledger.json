@@ -1,0 +1,11 @@
+{
+  "name": "page-task-ledger",
+  "steps": [
+    {"name": "open-task-ledger", "action": "shell_navigate", "args": {"page": "TASK_LEDGER"},
+     "expect": {"node": "/shell/task_ledger"}},
+    {"name": "title-present", "action": "ui_contains", "args": {"text": "任务账本", "minCount": 1},
+     "expect": {}},
+    {"name": "back-home", "action": "shell_home", "args": {},
+     "expect": {"node": "/shell/chat"}}
+  ]
+}

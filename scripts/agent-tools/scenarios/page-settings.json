@@ -1,0 +1,23 @@
+{
+  "name": "page-settings",
+  "steps": [
+    {"name": "open-settings", "action": "shell_navigate", "args": {"page": "SETTINGS"},
+     "expect": {"node": "/shell/settings", "ui": {"text": "设置"}}},
+    {"name": "theme-section", "action": "ui_contains", "args": {"text": "主题模式（暗色 / 亮色 / 暖色，即时生效并记住）", "minCount": 1},
+     "expect": {}},
+    {"name": "tap-dark", "action": "tap_node", "args": {"text": "暗色"},
+     "expect": {}},
+    {"name": "residency-section", "action": "ui_contains", "args": {"text": "端侧驻留策略", "minCount": 1},
+     "expect": {}},
+    {"name": "tap-resident", "action": "tap_node", "args": {"text": "常驻"},
+     "expect": {}},
+    {"name": "engine-geniex", "action": "ui_contains", "args": {"text": "运行库 · GenieX 引擎（高通 NPU 档）", "minCount": 1},
+     "expect": {}},
+    {"name": "cross-ref-section", "action": "ui_contains", "args": {"text": "跨源授权（$ref 联合授权）", "minCount": 1},
+     "expect": {}},
+    {"name": "about-section", "action": "ui_contains", "args": {"text": "GoodHub 1.0.1-p5", "minCount": 1},
+     "expect": {}},
+    {"name": "back-home", "action": "shell_home", "args": {},
+     "expect": {"node": "/shell/chat"}}
+  ]
+}

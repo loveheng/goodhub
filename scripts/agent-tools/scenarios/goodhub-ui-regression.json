@@ -1,0 +1,87 @@
+{
+  "name": "goodhub-ui-regression",
+  "steps": [
+    {
+      "name": "home-reset",
+      "action": "shell_home",
+      "args": {},
+      "expect": { "node": "/shell/chat" }
+    },
+    {
+      "name": "composer-set-text",
+      "action": "set_text",
+      "args": { "text": "描述任务…", "value": "UI-AUTOMATION-CHECK" },
+      "expect": { "ui": { "text": "UI-AUTOMATION-CHECK" } }
+    },
+    {
+      "name": "composer-clear",
+      "action": "set_text",
+      "args": { "text": "UI-AUTOMATION-CHECK", "value": "" },
+      "expect": { "ui": { "text": "描述任务…" } }
+    },
+    {
+      "name": "settings-open",
+      "action": "shell_navigate",
+      "args": { "page": "SETTINGS" },
+      "expect": { "node": "/shell/settings", "ui": { "text": "端侧模型配置" } }
+    },
+    {
+      "name": "settings-sections",
+      "action": "ui_contains",
+      "args": { "text": "PC 远程网关" }
+    },
+    {
+      "name": "resource-open",
+      "action": "shell_navigate",
+      "args": { "page": "RESOURCE_CENTER" },
+      "expect": { "node": "/shell/resource_center", "ui": { "text": "文件资源" } }
+    },
+    {
+      "name": "resource-files-empty",
+      "action": "ui_contains",
+      "args": { "text": "0 项 · 已占用 0 B" }
+    },
+    {
+      "name": "resource-tab-nodes",
+      "action": "tap_node",
+      "args": { "text": "节点与插件" },
+      "expect": { "ui": { "text": "Server 节点" } }
+    },
+    {
+      "name": "resource-tab-model",
+      "action": "tap_node",
+      "args": { "text": "端侧模型" },
+      "expect": { "ui": { "text": "＋ 导入模型（GGUF / QAIRT 包）" } }
+    },
+    {
+      "name": "resource-tab-cloud",
+      "action": "tap_node",
+      "args": { "text": "云端引擎" },
+      "expect": { "ui": { "text": "默认云端" } }
+    },
+    {
+      "name": "memory-open",
+      "action": "shell_navigate",
+      "args": { "page": "MEMORY_BOARD" },
+      "expect": { "node": "/shell/memory_board", "ui": { "text": "记忆条目" } }
+    },
+    {
+      "name": "ledger-open",
+      "action": "shell_navigate",
+      "args": { "page": "TASK_LEDGER" },
+      "expect": { "node": "/shell/task_ledger", "ui": { "text": "任务对账" } }
+    },
+    {
+      "name": "update-open",
+      "action": "shell_navigate",
+      "args": { "page": "UPDATE" },
+      "expect": { "node": "/shell/update", "ui": { "text": "当前版本" } }
+    },
+    {
+      "name": "back-home",
+      "action": "shell_home",
+      "args": {},
+      "expect": { "node": "/shell/chat" }
+    }
+  ]
+}

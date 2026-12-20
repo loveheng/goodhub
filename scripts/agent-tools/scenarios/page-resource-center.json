@@ -1,0 +1,19 @@
+{
+  "name": "page-resource-center",
+  "steps": [
+    {"name": "open-resource-center", "action": "shell_navigate", "args": {"page": "RESOURCE_CENTER"},
+     "expect": {"node": "/shell/resource_center", "ui": {"text": "资源中心"}}},
+    {"name": "files-tab-default", "action": "ui_contains", "args": {"text": "0 项 · 已占用 0 B", "minCount": 1},
+     "expect": {}},
+    {"name": "tap-model-tab", "action": "tap_node", "args": {"text": "端侧模型"},
+     "expect": {}},
+    {"name": "tap-cloud-tab", "action": "tap_node", "args": {"text": "云端引擎"},
+     "expect": {}},
+    {"name": "tap-plugins-tab", "action": "tap_node", "args": {"text": "节点与插件"},
+     "expect": {}},
+    {"name": "back-files-tab", "action": "tap_node", "args": {"text": "文件资源"},
+     "expect": {}},
+    {"name": "back-home", "action": "shell_home", "args": {},
+     "expect": {"node": "/shell/chat"}}
+  ]
+}
