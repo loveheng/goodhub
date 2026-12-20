@@ -95,7 +95,7 @@ class ChatRunEngineAdapter(
                     textBuffer.append(e.text)
                     events.add(EngineEvent.TextFrame(e.text))
                 }
-                is CloudThinkingDelta -> { /* 思考轨不进历史（D8）：展示态由 UI 侧自持 */ }
+                is CloudThinkingDelta -> events.add(EngineEvent.ThinkingFrame(e.text))
                 is CloudToolCallDelta -> {
                     toolCallsAggregated = true
                     val call = pendingToolCalls.firstOrNull { it.id == e.id }

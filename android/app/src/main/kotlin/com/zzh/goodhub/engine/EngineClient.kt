@@ -165,6 +165,20 @@ object EngineClient {
             .isSuccess
     }
 
+    /**
+     * 就绪闸恢复（TTL 驱逐 noteGone 后的唯一再生通道）：服务仍绑定（control
+     * 在位）时 bind 幂等早退、onServiceConnected 不再发生——此处显式重放
+     * initEngine 并补 noteReady，让下一次 waitReady 立即通过。未连接 = false
+     * （交由 bind 重连路径）。
+     */
+    fun reviveReady(): Boolean {
+        val c = control ?: return false
+        return runCatching { c.initEngine() }
+            .onSuccess { readyGate.noteReady(it) }
+            .onFailure { e -> Log.w(TAG, "[DEGRADE] initEngine(revive) failed: $e") }
+            .isSuccess
+    }
+
     fun unbind(context: Context) {
         val conn = connection ?: return
         // 仅同上下文解绑成功才清引用（失败保留 = 下次 bind 幂等重绑）。
