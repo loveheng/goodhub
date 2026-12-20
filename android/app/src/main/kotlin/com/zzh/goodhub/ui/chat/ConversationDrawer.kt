@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -100,8 +101,11 @@ fun ConversationDrawer(
     }
 
     // 抽屉窗格已 insets 清零铺满全屏——内容自垫状态栏/导航栏（e2e 口径）。
+    // fillMaxHeight 稳定高度：空态/搜索无匹配时结构不变，底部工具带恒贴底，
+    // 不随会话条数伸缩（用户反馈 2026-12-17：高度随内容变化有不稳定感）。
     Column(
         Modifier
+            .fillMaxHeight()
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -140,7 +144,7 @@ fun ConversationDrawer(
         Divider()
         if (visible.isEmpty()) {
             Column(
-                Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                Modifier.fillMaxWidth().weight(1f).padding(vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(

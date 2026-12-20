@@ -78,9 +78,9 @@ const val K_TASK_DONE_NOTE = "任务完成"
 
 /** 条目 → 轨道渲染（穷举分发；悬浮交互归各卡自管）。 */
 @Composable
-fun TrackEntryRender(entry: TrackEntry) {
+fun TrackEntryRender(entry: TrackEntry, showSourceLabel: Boolean = true) {
     when (entry) {
-        is TrackText -> TrackTextEntry(entry)
+        is TrackText -> TrackTextEntry(entry, showSourceLabel)
         is TrackThinking -> TrackThinkingEntry(entry)
         is TrackUser -> TrackUserEntry(entry.text)
         is goodhub.core.track.TrackCall -> TrackCallEntry(entry)
@@ -102,23 +102,32 @@ fun TrackEntryRender(entry: TrackEntry) {
 
 /** 正文气泡（流式 append 自管重绘：listener tick 仅本条目重组）。 */
 @Composable
-private fun TrackTextEntry(entry: TrackText) {
+private fun TrackTextEntry(entry: TrackText, showSourceLabel: Boolean = true) {
     val t = LocalConsoleTokens.current
     var tick by remember { mutableIntStateOf(0) }
     remember(entry) { entry.listeners.apply { clear(); add { tick++ } } }
-    // 对位旧 _TrackTextEntry：无卡填充，等宽「GoodHub」来源标签 + 富文本正文
-    // （原生侧原与用户气泡同灰填充卡，双角色无区分；粗体/列表/行内码等 Markdown
-    // 子集走流式富文本渲染，纯 Text 会把 **内容** 级 Markdown 原样裸露）。
+    // 对位旧 _TrackTextEntry：等宽「GoodHub」来源标签 + 富文本正文。
+    // 卡片容器（2026-12-17 用户拍板「卡片容器」方向）：§3.2 卡片结构——浅底 +
+    // hairline 边框 + cardRadius 圆角 + 12dp 内边距，与页面背景明确区分。
+    // ① 标签去重：showSourceLabel=false = 连续同源回复的后续条目，省略标签行。
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 4.dp)
+            .background(
+                MaterialTheme.colorScheme.surfaceContainerLow,
+                RoundedCornerShape(t.cardRadius.dp),
+            )
+            .border(1.dp, t.hairline, RoundedCornerShape(t.cardRadius.dp))
+            .padding(12.dp),
     ) {
-        Text(
-            text = "GoodHub",
-            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.microSm, color = t.terminalMuted),
-        )
-        Spacer(Modifier.height(4.dp))
+        if (showSourceLabel) {
+            Text(
+                text = "GoodHub",
+                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Fsz.microSm, color = t.terminalMuted),
+            )
+            Spacer(Modifier.height(6.dp))
+        }
         StreamingRichText(entry.text)
     }
 }
@@ -168,7 +177,7 @@ private fun TrackUserEntry(text: String) {
             .border(1.dp, t.hairline, RoundedCornerShape(t.cardRadius.dp)),
     ) {
         Column(
-            modifier = Modifier.padding(start = 11.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 12.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
             horizontalAlignment = Alignment.Start,
         ) {
             Text(
@@ -385,14 +394,27 @@ fun DualTrackStream(
     // P2 运行概要收敛：连续灰阶通告行折叠为可展开概要（危险/完成行独立凸显）。
     // round-record（2026-10-31）后通告全额落「本轮记录」账本，此处折叠转为
     // 兜底——历史快照回放、联调页操作轨仍可能拿到 TrackNote 调用面。
-    androidx.compose.foundation.layout.Column(modifier.fillMaxWidth()) {
+    // 2026-12-17 修「对话超一屏不能滚动」：主体原为普通 Column（无滚动能力，
+    // listState 参数空收），超屏内容被裁掉。换 LazyColumn——listState 接回
+    // ChatPage 的 autoFollow/回底逻辑。
+    androidx.compose.foundation.lazy.LazyColumn(
+        state = listState ?: androidx.compose.foundation.lazy.rememberLazyListState(),
+        modifier = modifier.fillMaxWidth(),
+    ) {
         @Suppress("UNUSED_EXPRESSION") structuralTick
         val rows = buildRows(entries)
-        rows.forEach { row ->
+        // ① 同源回复标签去重（2026-12-17 拍板）：连续正文气泡只在首条显示
+        // "GoodHub" 来源标签，后续条目省略——降视觉噪音不丢语义（同轨延续）。
+        items(rows.size) { i ->
+            val row = rows[i]
             when (row) {
                 is RenderRow.Notes -> RunSummaryRow(row.notes)
                 is RenderRow.Done -> DoneNoteRow(row.note)
-                is RenderRow.Entry -> TrackEntryRender(row.entry)
+                is RenderRow.Entry -> {
+                    val prevEntry = (rows.getOrNull(i - 1) as? RenderRow.Entry)?.entry
+                    val showLabel = prevEntry !is TrackText
+                    TrackEntryRender(row.entry, showSourceLabel = showLabel)
+                }
             }
         }
     }

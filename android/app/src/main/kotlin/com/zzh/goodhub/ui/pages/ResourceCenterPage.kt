@@ -2,6 +2,8 @@ package com.zzh.goodhub.ui.pages
 
 import android.content.Context
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -151,7 +153,12 @@ fun ResourceCenterPage(
                     )
                 }
             }
-            Column(Modifier.padding(12.dp)) {
+            // 页面级滚动（对齐 SettingsPage 范式；各段内均无 LazyColumn，无嵌套滚动冲突）。
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp),
+            ) {
                 when (tab) {
                     0 -> ResourceCenterSection(
                         source = resourceSource,

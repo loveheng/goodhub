@@ -11,6 +11,8 @@ package goodhub.core.loop
  */
 sealed interface AgentLoopEvent
 data class LoopTextDelta(val text: String) : AgentLoopEvent
+/** 思考轨 delta（展示 only；不进气泡正文与 transcript）。 */
+data class LoopThinkingDelta(val text: String) : AgentLoopEvent
 object LoopToolProgress : AgentLoopEvent
 data class LoopToolCallStarted(val call: ToolCall) : AgentLoopEvent
 data class LoopToolCallFinished(val call: ToolCall, val result: ToolResult) : AgentLoopEvent
@@ -25,6 +27,8 @@ sealed interface EngineEvent {
     /** argumentsJson：聚合结算帧携带全量入参（分片聚合由引擎适配层收口，每调用恰一帧）。 */
     data class ToolCallFrame(val id: String, val name: String, val argumentsJson: String = "{}") : EngineEvent
     data class TextFrame(val text: String) : EngineEvent
+    /** 思考轨帧（reasoning_content；展示 only，不进 transcript——D8 契约）。 */
+    data class ThinkingFrame(val text: String) : EngineEvent
     data class Done(val reason: String) : EngineEvent
     /** 流中标记：触发 abort，其后事件照常产生、由 loop 丢弃。 */
     object AbortMarker : EngineEvent
@@ -96,6 +100,7 @@ class AgentLoop(
                         text.append(e.text)
                         out.add(LoopTextDelta(e.text))
                     }
+                    is EngineEvent.ThinkingFrame -> out.add(LoopThinkingDelta(e.text))
                     is EngineEvent.ToolCallFrame -> {
                         val call = ToolCall(e.id, e.name, e.argumentsJson)
                         events.add(LoopToolCallStarted(call))

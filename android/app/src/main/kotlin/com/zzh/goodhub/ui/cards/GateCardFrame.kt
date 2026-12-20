@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import goodhub.core.tokens.LocalConsoleTokens
@@ -22,8 +23,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * confirm-gate 卡族共享框架（对位 confirmation_card.dart 等三卡的 _frame）：
- * 4dp 竖条 + 卡框（hairline + cardRadius）+ 终态锁定灰阶审计感（ui-design §3.2）。
+ * confirm-gate 卡族共享框架：
+ * 4dp 竖条（随卡框圆角裁切）+ 卡框（hairline + cardRadius）+ 终态锁定灰阶审计感（ui-design §3.2）。
  */
 
 /** 决议锁定时刻格式（HH:mm，三卡共用）。 */
@@ -40,6 +41,7 @@ internal fun GateCardFrame(
         Modifier
             .padding(vertical = 4.dp)
             .fillMaxWidth()
+            .clip(RoundedCornerShape(t.cardRadius.dp))
             .background(MaterialSurface(), RoundedCornerShape(t.cardRadius.dp))
             .border(1.dp, t.hairline, RoundedCornerShape(t.cardRadius.dp)),
     ) {

@@ -138,6 +138,7 @@ fun OnDeviceModelSection(source: OnDeviceModelUiSource?, onFlash: ((String) -> U
             TextButton(
                 enabled = !busy,
                 onClick = {
+                    System.out.println("[qa-debug] import button clicked, flow=${if (onDeviceModelImport != null) "wired" else "null"}")
                     onDeviceModelImport?.invoke(onFlash ?: {}, { refreshKey++ })
                 },
             ) {

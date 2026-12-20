@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import goodhub.core.tokens.Fsz
 import goodhub.core.tokens.LocalConsoleTokens
@@ -52,7 +54,7 @@ import androidx.compose.ui.text.withStyle
  */
 @Composable
 fun RichTextView(blocks: List<RichBlock>) {
-    Column(Modifier.padding(top = 0.dp)) {
+    Column(Modifier.padding(top = 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (b in blocks) {
             when (b) {
                 is HeadingBlock -> HeadingRender(b)
@@ -92,7 +94,11 @@ private fun ParagraphRender(b: ParagraphBlock) {
     Text(
         text = inlineSpans(b.inline, LocalConsoleTokens.current),
         modifier = Modifier.padding(vertical = 3.dp),
-        style = TextStyle(fontSize = Fsz.reading, lineHeight = 14.5f.sp * 1.55f),
+        style = TextStyle(
+            fontSize = Fsz.reading,
+            lineHeight = 15f.sp * 1.6f,
+            letterSpacing = 0.02.em,
+        ),
     )
 }
 

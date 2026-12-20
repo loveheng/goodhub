@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.height
@@ -134,6 +135,10 @@ interface ChatPageUiSource {
     /** 删除会话（删当前 = 内核态重置回懒建态）。 */
     suspend fun deleteSession(id: String, trackJson: List<Map<String, Any?>>): Boolean = false
 
+    /** 启动恢复（2026-12-17 修主题切换内容丢失）：装配期不落任何轨道快照，
+     *  只把持久层的当前会话轨道/草稿/标题拉回 UI——null = 无可恢复会话。 */
+    suspend fun restoreLatest(): SessionRestoreUi? = null
+
     /** 重命名（不动 transcript，当前会话同步内核标题）。 */
     suspend fun renameSession(id: String, title: String): Boolean = false
 
@@ -204,12 +209,35 @@ fun ChatPage(
                 .getBoolean("routing.preferOnDevice", false),
         )
     }
+    // 选中端侧模型即时态（2026-12-18 修「选优先端侧后药丸仍显示自动云端」）：
+    // 装配期快照不随落盘回刷——回调同步本状态供药丸/面板读。
+    var selectedDeviceDir by remember {
+        mutableStateOf(source?.modelPickerData?.selectedDeviceDir)
+    }
+    // 药丸文案（即时计算）：端侧来源显示选中端侧模型；云端口径仍走装配快照。
+    fun pillSummary(): String? {
+        if (!preferOnDevice.value) return source?.modelSummary
+        val dir = selectedDeviceDir ?: source?.modelPickerData?.selectedDeviceDir
+        val name = source?.modelPickerData?.deviceModels
+            ?.firstOrNull { it.dirName == dir }?.displayName ?: dir
+        return "端侧  " + (name ?: "未选择")
+    }
     var conversations by remember { mutableStateOf<List<ConversationMetaUi>>(emptyList()) }
     var currentId by remember { mutableStateOf<String?>(null) }
     var currentTitle by remember { mutableStateOf("GoodHub") }
     // 会话绑定上下文（会话接线批：会话切换/插件变更时钟/绑定写回三处触发重拉）。
     var bindCtx by remember { mutableStateOf<SessionBindContextUi?>(null) }
     val pluginTick = pluginChanges?.collectAsState()?.value ?: 0
+    LaunchedEffect(source) {
+        // 启动恢复（2026-12-17 修：主题切换等 Activity 重建后轨道不丢失——
+        // 装配快照无轨道，restoreLatest 把持久层当前会话拉回 UI）。
+        val restored = source?.restoreLatest() ?: return@LaunchedEffect
+        restored.tracks.forEach { status.addEntry(it) }
+        input = restored.draft ?: input
+        currentId = source?.currentId()
+        currentTitle = source?.currentTitle() ?: currentTitle
+        conversations = source?.conversations() ?: conversations
+    }
     LaunchedEffect(source, currentId, pluginTick) {
         bindCtx = source?.sessionBindContext()
     }
@@ -355,7 +383,12 @@ fun ChatPage(
                     .padding(padding)
                     .padding(bottom = (extraBottomPx / LocalDensity.current.density).dp),
             ) {
-                Column(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 720.dp)
+                        .align(Alignment.TopCenter),
+                ) {
                     // —— 双轨流正式件（保真A｜3 换装：卡族五件经其内部分发上钩，
                     // tracks 变更仅重建此处）——
                     Box(Modifier.weight(1f)) {
@@ -441,8 +474,8 @@ fun ChatPage(
                             source.send(prompt, status)
                         },
                         onAbort = { source?.abort() },
-                        modelSummary = source?.modelSummary,
-                        onOpenModelPicker = source?.modelPickerData?.let { { showModelPicker = true } },
+                        modelSummary = pillSummary(),
+                        onOpenModelPicker = source?.modelPickerData?.let { { System.out.println("[qa-debug] pill clicked, pickerData!=null"); showModelPicker = true } },
                     )
                 }
                 // —— 挂载菜单弹层（保真A｜2 接线；会话绑定面随接线批进真数据）——
@@ -492,8 +525,8 @@ fun ChatPage(
                                 onOpenPage(ChatUtilityPage.RESOURCE_CENTER)
                             },
                             bindLocked = status.running,
-                            modelSummary = source?.modelSummary,
-                            onOpenModelPicker = source?.modelPickerData?.let { { showModelPicker = true } },
+                            modelSummary = pillSummary(),
+                            onOpenModelPicker = source?.modelPickerData?.let { { System.out.println("[qa-debug] pill clicked, pickerData!=null"); showModelPicker = true } },
                         )
                     }
                 }
@@ -504,12 +537,15 @@ fun ChatPage(
                             ModelPickerBody(
                                 data = pickerData.copy(preferOnDevice = preferOnDevice.value),
                                 onSourceChanged = { prefer ->
+                                    System.out.println("[qa-debug] source changed: $prefer")
                                     preferOnDevice.value = prefer
                                     context.getSharedPreferences(NATIVE_PREFS, Context.MODE_PRIVATE)
                                         .edit().putBoolean("routing.preferOnDevice", prefer).apply()
                                 },
                                 onDeviceModelSelected = { dir ->
                                     source.onDeviceModelSelected?.invoke(dir)
+                                    preferOnDevice.value = true
+                                    selectedDeviceDir = dir
                                     showModelPicker = false
                                 },
                                 onCloudEngineSelected = { id ->

@@ -89,6 +89,8 @@ fun ServerToolsBody(
     svcId: String,
     modifier: Modifier = Modifier,
     changesTick: Int = 0,
+    /** 展开态由父卡接管：折叠时仅装载计数（卡头概要用），不渲染列表。 */
+    expanded: Boolean = true,
     onSummary: ((ServerToolsSummary) -> Unit)? = null,
     errorRow: @Composable ((String, () -> Unit) -> Unit)? = null,
 ) {
@@ -121,6 +123,9 @@ fun ServerToolsBody(
                 onSummary?.invoke(ServerToolsSummary.error())
             }
     }
+
+    // 折叠门闩：装载面（上）照跑，渲染面仅在展开时呈现（展开由父卡接管）。
+    if (!expanded) return
 
     when {
         loading -> Text(

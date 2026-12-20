@@ -395,6 +395,7 @@ private fun LocalPluginItem(
                 source = tools,
                 svcId = p.serverId,
                 changesTick = changesTick,
+                expanded = expanded,
                 onSummary = { toolsSummary = it },
             )
         }

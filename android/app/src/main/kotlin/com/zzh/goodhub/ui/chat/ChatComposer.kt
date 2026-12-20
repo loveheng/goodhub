@@ -87,6 +87,8 @@ fun ChatComposer(
 
     Column(
         // 保真 UI 债：原版 composer 与轨道同底色（无独立底带）——透传页面背景。
+        // 悬浮圆角条（2026-12-17 参考图拍板）：四角 16dp、底部留缝 10dp——
+        // 推翻同日「倒 U 坞体」口径（用户对照参考图后裁决回归悬浮形态）。
         modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
@@ -137,11 +139,14 @@ fun ChatComposer(
             animationSpec = tween(t.fastDurationMs),
             label = "composerBorder",
         )
+        // 药丸外框：聚焦反馈——hairline → l1Info 过渡（C3：输入态视觉确认）。
+        // 悬浮圆角条：四角 16dp（参考图比例），不接地、不留 navigationBars 垫层。
+        val dockShape = RoundedCornerShape(16.dp)
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp))
-                .border(1.dp, borderColor.value, RoundedCornerShape(24.dp)),
+                .background(MaterialTheme.colorScheme.surface, dockShape)
+                .border(1.dp, borderColor.value, dockShape),
         ) {
             TextField(
                 value = input,

@@ -3,6 +3,7 @@ package com.zzh.goodhub.ui.chat
 import goodhub.core.loop.AgentLoopEvent
 import goodhub.core.loop.LoopFinished
 import goodhub.core.loop.LoopTextDelta
+import goodhub.core.loop.LoopThinkingDelta
 import goodhub.core.loop.LoopToolCallFinished
 import goodhub.core.loop.LoopToolCallStarted
 import goodhub.core.memory.MemoryStoreView
@@ -12,6 +13,7 @@ import goodhub.core.track.CallCardPhase
 import goodhub.core.track.TrackCall
 import goodhub.core.track.TrackNote
 import goodhub.core.track.TrackNoticeCategory
+import goodhub.core.track.TrackThinking
 import goodhub.core.track.TrackUser
 import com.zzh.goodhub.chat.ChatRunOrchestratorKt
 import com.zzh.goodhub.chat.ChatSessionServiceKt
@@ -94,6 +96,8 @@ class ChatRunBridge(
 
     /** 活跃 Run 的活动工具卡（Started 插卡 / Finished patch 同引用）。 */
     private var activeCall: TrackCall? = null
+    /** 思考卡（每 Run 一个：reasoning delta 跨轮累积到同一张可折叠卡）。 */
+    private var activeThinking: TrackThinking? = null
 
     /** D4 卡死判定（保真A｜2 接线：原逻辑完备零实例）。 */
     private val stuckWatcher = StuckWatcher(
@@ -170,6 +174,23 @@ class ChatRunBridge(
     override suspend fun renameSession(id: String, title: String): Boolean =
         sessionService?.rename(id, title) ?: false
 
+    override suspend fun restoreLatest(): SessionRestoreUi? {
+        val svc = sessionService ?: return null
+        svc.refresh()
+        // 恢复目标：显式当前指针缺席（进程重启后 Archive 指针不持久）→ 回退
+        // updatedAt 最新的会话——与主流聊天应用「重开显示上次对话」语义一致。
+        val id = svc.currentId
+            ?: svc.conversations.maxByOrNull { it.updatedAt }?.id
+            ?: return null
+        val snap = svc.loadSnapshot(id) ?: return null
+        svc.adoptSnapshot(snap)
+        _currentId = svc.currentId
+        return SessionRestoreUi(
+            tracks = TrackEntryCodecBridge.decodeTrack(snap.track),
+            draft = snap.draft,
+        )
+    }
+
     // —— 会话绑定面（会话接线批：挂载菜单弹层 + composer 状态带真数据）——
 
     override suspend fun sessionBindContext(): SessionBindContextUi? {
@@ -213,6 +234,7 @@ class ChatRunBridge(
             // Run 起步一次性收口：运行态 + connecting 相位 + 计时起点 + 自动跟随。
             activeSink = sink
             currentRun = sink.beginRun(System.currentTimeMillis())
+            activeThinking = null
             // 会话懒建（保真A｜1：首个任务起 ensureCurrent 落盘，标题取首行 20 字）。
             sessionService?.let { svc ->
                 svc.ensureCurrent(prompt)
@@ -323,6 +345,17 @@ class ChatRunBridge(
     private fun apply(event: AgentLoopEvent, sink: ChatStatusController, filter: WorkspaceStreamFilter) {
         when (event) {
             is LoopTextDelta -> sink.appendStreamText(event.text, runOf())
+            is LoopThinkingDelta -> {
+                // 思考轨（reasoning_content 展示 only）：每 Run 一个可折叠思考卡，delta 累积。
+                val t = activeThinking
+                if (t == null) {
+                    val created = TrackThinking(event.text)
+                    activeThinking = created
+                    sink.addEntry(created)
+                } else {
+                    t.append(event.text)
+                }
+            }
             is LoopToolCallStarted -> {
                 // tool-call 轮结算挂用（§3.3 中止规则）：清缓冲 + 禁止本段提交。
                 filter.cancelCommit()
