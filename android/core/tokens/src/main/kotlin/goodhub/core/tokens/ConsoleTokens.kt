@@ -10,8 +10,7 @@ import androidx.compose.ui.unit.sp
  *
  * SSOT 纪律（goodhub-ui skill）：色彩/字体/圆角/边框/动效时长一律 token 化，
  * 组件内禁止散落魔法值——组件只从 `LocalConsoleTokens.current` 取值；
- * 注入缺省即 [ConsoleTokens.fallback] 兜底（与 Flutter 侧 console_tokens.dart
- * 同源对拍：色值/圆角/时长逐项一致，改 token 须两轮同改）。
+ * 注入缺省即 [ConsoleTokens.fallback] 兜底。
  */
 data class ConsoleTokens(
     /** L1 只读执行/成功（Emerald 400，ui-design §1） */
@@ -125,19 +124,18 @@ data class ConsoleTokens(
 }
 
 /**
- * token 注入入口（组件取 token 的统一通道）。缺省落 [ConsoleTokens.fallback]，
- * 与 Flutter 侧 `consoleTokens(context)` 同口径。
+ * token 注入入口（组件取 token 的统一通道）。缺省落 [ConsoleTokens.fallback]。
  */
 val LocalConsoleTokens = staticCompositionLocalOf { ConsoleTokens.fallback }
 
 /**
- * 排版字号表（ui-design §2 双轨排印的字号 token；与 Flutter 侧 Fsz 同源——
+ * 排版字号表（ui-design §2 双轨排印的字号 token——
  * 阅读轨 = reading/listPrimary/body/mediaLabel；操作/遥测轨 = note/
  * telemetry/telemetrySm/micro/microSm；面板层级 = sectionTitle/panelTitle）。
  */
 object Fsz {
-    /** 阅读轨正文（聊天流段落/列表项，行高 1.55）。 */
-    val reading: TextUnit = 14.5.sp
+    /** 阅读轨正文（聊天流段落/列表项，行高 1.6、字间距 0.02em）。 */
+    val reading: TextUnit = 15.0.sp
 
     /** 列表主文（比 reading 略收）。 */
     val listPrimary: TextUnit = 14.0.sp

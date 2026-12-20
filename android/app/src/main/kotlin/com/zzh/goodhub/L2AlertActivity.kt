@@ -26,6 +26,11 @@ import android.widget.TextView
 /// [NativeConsentDelegate]，完成其挂起的 [GateDecision] Future。
 class L2AlertActivity : Activity() {
 
+    // L2 卡面文字色（View 层例外：非 Compose 无 LocalConsoleTokens，值与
+    // ConsoleTokens l2Warn 卡底对比锚定，ui-design §6；禁再添新裸 ARGB）。
+    private val titleTextColor = 0xFF000000.toInt()
+    private val secondaryTextColor = 0xFF222222.toInt()
+
     private var reqId = -1
     private var wakeLock: PowerManager.WakeLock? = null
     private var timer: CountDownTimer? = null
@@ -43,13 +48,13 @@ class L2AlertActivity : Activity() {
             text = "PC 远程调用确认（L2 写操作）"
             textSize = 20f
             setPadding(40, 30, 40, 10)
-            setTextColor(0xFF000000.toInt())
+            setTextColor(titleTextColor)
         }
         val toolView = TextView(this).apply {
             text = "工具：$toolName"
             textSize = 15f
             setPadding(40, 0, 40, 10)
-            setTextColor(0xFF222222.toInt())
+            setTextColor(secondaryTextColor)
         }
         val argsView = TextView(this).apply {
             text = argsJson
