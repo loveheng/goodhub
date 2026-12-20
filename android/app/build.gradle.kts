@@ -22,8 +22,8 @@ android {
         buildConfig = true
     }
 
-    // P5 云路直连默认配置（用户拍板：云端用 .env 默认配置）：构建期从仓根 .env
-    // 注入 TEST_LLM_* 三键；文件缺失/键缺席 → �串（装配面据此走 BYOK/降级路径）。
+    // 云路默认配置已移除（用户拍板 2026-12-17：默认配置退役）——云端模型一律走
+    // 设置页 BYOK profile（用户自建自管），无内嵌默认 key。env map 仅余 UPDATE_SOURCE_URL。
     defaultConfig {
         val envFile = rootProject.file("../.env")
         val env = mutableMapOf<String, String>()
@@ -37,9 +37,6 @@ android {
                 }
             }
         }
-        buildConfigField("String", "CLOUD_BASE_URL", "\"${env["TEST_LLM_BASE_URL"] ?: ""}\"")
-        buildConfigField("String", "CLOUD_MODEL", "\"${env["TEST_LLM_MODEL"] ?: ""}\"")
-        buildConfigField("String", "CLOUD_API_KEY", "\"${env["TEST_LLM_API_KEY"] ?: ""}\"")
         // dogfood 渠道功能闸（2026-11-20 渠道拍板的运行时出口）：defaultConfig
         // false，dogfood buildType 覆写 true——实验特性白名单挂位（DebugFacts 暴露）。
         buildConfigField("boolean", "DOGFOOD", "false")
@@ -216,9 +213,16 @@ dependencies {
     implementation(project(":core:tokens"))
 
     // 真机 AI 调试桥（native-migration P4 基线采集）：仅 debug 装配（AAR 复合构建）
-    debugImplementation("com.appdebugbridge:app-debug-bridge:0.5.2")
+    // 0.5.2 → 0.5.5：勾选态投影（0.5.3）+ wait_ui/backDispatcher/锚点硬过滤（0.5.4）
+    // + Json Collection 序列化修复（0.5.5）；compose 扩展 0.4.9 → 0.5.0 同批升级。
+    debugImplementation("com.appdebugbridge:app-debug-bridge:0.5.5")
     // 统一节点源（compose 投影）：ComposeSemanticsCollector 产 DebugNode 喂观测+动作双面
-    debugImplementation("com.appdebugbridge:app-debug-bridge-compose:0.4.9")
+    debugImplementation("com.appdebugbridge:app-debug-bridge-compose:0.5.0")
+
+    // 0.5.5 契约钉 JVM 单测：src/test 同时编 debug/release 变体，须显式声明 testImplementation
+    // （debugImplementation 不进 release 单测编译类路径）。
+    testImplementation("com.appdebugbridge:app-debug-bridge:0.5.5")
+    testImplementation("com.appdebugbridge:app-debug-bridge-compose:0.5.0")
 }
 
 kotlin {
