@@ -43,6 +43,10 @@ class LocalPluginRuntime(
     private val faceAudit: ((tool: String, ok: Boolean, error: String?) -> Unit)? = null,
     /** sampling 反向处理器供给（反向 sampling 接线批：per-serverKey 配额分池；null = 反向帧 -32601 拒绝）。 */
     private val samplingHandlerOf: ((serverId: String) -> goodhub.core.mcp.SamplingRequestHandler?)? = null,
+    /** M1 认领消费钩子（ai-app-split §3 Notify-then-Pull 的 Pull 面）：挂载后宿主自主
+     *  claim_ai_task 认领远端 AI 任务并 apply_ai_result 回写；null = 不消费（任务留池）。
+     *  周期排空由 Runtime 侧驱动（30s 轮询 + 挂载即排），实现方只做单轮认领-推理-回写。 */
+    private val taskDrainHook: ((serverId: String, face: LocalPluginFace) -> Unit)? = null,
     private val notifier: Notifier? = null,
     /** 变更时钟（UI 重扫 + 装配消费共用；差分刷新/治理写递增）。 */
     val changesFlow: kotlinx.coroutines.flow.MutableStateFlow<Int> = kotlinx.coroutines.flow.MutableStateFlow(0),
@@ -194,6 +198,17 @@ class LocalPluginRuntime(
                 )
             }
             notifier?.note("✓ 本地插件 ${info.serverTitle} ${caps.serverName ?: "?"}｜ 自动挂载", danger = false)
+            taskDrainHook?.let { hook ->
+                Thread({
+                    while (synchronized(lock) { mounts.containsKey(info.serverId) }) {
+                        runCatching { hook(info.serverId, face) }
+                            .onFailure {
+                                notifier?.note("⚠ 本地插件 ${info.serverTitle} 任务认领失败: $it", danger = true)
+                            }
+                        runCatching { Thread.sleep(30_000) }
+                    }
+                }, "mcp-task-drain-${info.serverId}").apply { isDaemon = true }.start()
+            }
             true
         } catch (e: Exception) {
             // F3：失败路径必须 close（泄连接防回归）+ 通告 + 继续挂其余。

@@ -3,6 +3,10 @@ package com.zzh.goodhub
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +19,7 @@ import com.zzh.goodhub.chat.ChatRunExecutorFactory
 import com.zzh.goodhub.mcpbridge.ByokCloudEngine
 import com.zzh.goodhub.mcpbridge.ByokProtocol
 import com.zzh.goodhub.mcpbridge.ByokStoreBridge
+import com.zzh.goodhub.mcpbridge.ModelRegistry
 import com.zzh.goodhub.mcpbridge.SecureKeyValue
 import com.zzh.goodhub.ui.chat.ChatPage
 import com.zzh.goodhub.ui.chat.ChatUtilityPage
@@ -31,7 +36,7 @@ import com.zzh.goodhub.ui.theme.readAppThemePref
  * 装配壳宿主（native-migration 装配壳批次 + P5｜3 混合推理接线）：Compose 侧
  * 页面栈 + 抽屉四入口 + 聊天主路径装配。
  *
- * 与 MainActivity（Flutter 宿主）并行共存、不接管启动位（双轨切流归 P5｜6）；
+ * 唯一宿主、LAUNCHER 启动位（P5｜6 双轨切流后 Flutter 宿主 MainActivity 已退役）；
  * 聊天页经 [ChatRunBridge] 接云路直连执行器（BYOK profile 在场即云路，缺席
  * 走页面内降级提示——禁静默）。
  * 主题 = AppTheme 偏好单源（与设置段族同键）。
@@ -41,6 +46,10 @@ class NativeShellActivity : ComponentActivity() {
 
     /** 端侧 prefs（onCreate 建；onStart 消费 pendingLoad 暂存标记也读此面）。 */
     private lateinit var onDevicePrefs: android.content.SharedPreferences
+
+    /** 端侧模型导入流（2026-12-17 修「文件太大」）：选择器 launcher + pending deferred。 */
+    private var onDeviceImportDeferred: kotlinx.coroutines.CompletableDeferred<List<android.net.Uri>>? = null
+    private lateinit var onDeviceImportLauncher: ActivityResultLauncher<android.content.Intent>
 
     /** pendingLoad 预热消费钩子（buildChatSource 装配 deviceFace 后注入；null = 端侧未挂载）。 */
     @Volatile
@@ -90,6 +99,91 @@ class NativeShellActivity : ComponentActivity() {
         // 端侧 prefs（引擎客户端接线批：驻留策略 Bundle 管线 + 模型选择键域）。
         onDevicePrefs = getSharedPreferences("goodhub_ondevice", Context.MODE_PRIVATE)
         val modelsRoot = java.io.File(filesDir, "models")
+        // 端侧模型导入流（2026-12-17 修「导入端侧模型提示文件太大」）：此前导入
+        // 执行面未接线（onDeviceModelImport 注入位空置），模型文件误走「文件资源」
+        // 8MB 文本资源桥必撞 too_large。现接 OpenMultipleDocuments 选择器 →
+        // imports cache 拷贝 → OnDeviceAssetsUiSourceBridge 执行面（models 目录
+        // 无大小上限，模型天然 GB 级）→ selectModel + 准入探针。
+        onDeviceImportLauncher = registerForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            val uris = mutableListOf<android.net.Uri>()
+            result.data?.clipData?.let { clip ->
+                for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
+            }
+            result.data?.data?.let { uris.add(it) }
+            onDeviceImportDeferred?.complete(uris)
+        }
+        System.out.println("[qa-debug] onDeviceModelImport assigned")
+        com.zzh.goodhub.ui.sections.onDeviceModelImport = { onFlash, onImported ->
+            System.out.println("[qa-debug] import flow invoked")
+            onDeviceImportDeferred = kotlinx.coroutines.CompletableDeferred()
+            val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }
+            onDeviceImportLauncher.launch(intent)
+            lifecycleScope.launch {
+                val uris = onDeviceImportDeferred?.await() ?: emptyList()
+                val paths = uris.mapNotNull { uri ->
+                    runCatching {
+                        val dir = java.io.File(cacheDir, "imports").apply { mkdirs() }
+                        val name = (uri.lastPathSegment ?: "import-${System.currentTimeMillis()}")
+                            .takeLast(80)
+                            .replace(Regex("[\\\\/:*?\"<>|\\s]"), "_")
+                        val f = java.io.File(dir, "${System.currentTimeMillis()}-$name")
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            f.outputStream().use { input.copyTo(it) }
+                        } ?: return@mapNotNull null
+                        f.absolutePath
+                    }.getOrNull()
+                }
+                if (paths.isEmpty()) {
+                    onFlash("文件读取失败，请重试")
+                    return@launch
+                }
+                // GGUF 关闸（decisions.md ADR 2026-11-01）：GGUF 通路未放开，显式拒绝。
+                if (com.zzh.goodhub.ui.chat.OnDeviceModelImport.GGUF_GATE_DISABLED &&
+                    paths.any { com.zzh.goodhub.ui.chat.OnDeviceModelImport.isGguf(it) }
+                ) {
+                    onFlash("GGUF 导入通路尚未放开（暂只支持 QAIRT 包），请改用 QAIRT 压缩包导入")
+                    return@launch
+                }
+                val assets = com.zzh.goodhub.ui.pages.OnDeviceAssetsUiSourceBridge(
+                    modelsRoot = modelsRoot,
+                    writeSelected = { dir ->
+                        onDevicePrefs.edit()
+                            .putString(com.zzh.goodhub.mcpbridge.ModelRegistry.SELECTION_KEY, dir)
+                            .apply()
+                    },
+                )
+                val displayName = com.zzh.goodhub.ui.chat.OnDeviceModelImport
+                    .suggestedName(paths.first())
+                val dirName = com.zzh.goodhub.ui.chat.OnDeviceModelImport
+                    .uniqueDirName(displayName, ModelRegistry.scan(modelsRoot).map { it.dirName }.toSet())
+                val target = com.zzh.goodhub.ui.chat.ImportTargetUi(dirName, displayName)
+                val imported = if (com.zzh.goodhub.ui.chat.OnDeviceModelImport.isArchive(paths)) {
+                    assets.importFromArchive(paths.first(), target) { p ->
+                        onFlash(com.zzh.goodhub.ui.chat.OnDeviceModelImport.progressText(p))
+                    }
+                } else {
+                    assets.importFromPickedFiles(paths, target) { p ->
+                        onFlash(com.zzh.goodhub.ui.chat.OnDeviceModelImport.progressText(p))
+                    }
+                }
+                if (imported != null) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        assets.selectModel(imported)
+                    }
+                    assets.probeAdmission(imported)
+                    onImported()
+                    onFlash("端侧模型导入完成：$displayName")
+                } else {
+                    onFlash("端侧模型导入失败，请重试")
+                }
+            }
+        }
         // 引擎客户端绑定 owner（旧 Flutter 桥 EngineServiceBridge 的纯 Kotlin 对位）：
         // 驻留策略读取注入位 → initEngine Bundle（KEY_RESIDENCY_STRATEGY 单源）。
         com.zzh.goodhub.engine.EngineClient.residencyStrategyReader = {
@@ -197,6 +291,7 @@ class NativeShellActivity : ComponentActivity() {
                 if (danger) System.err.println("[DEGRADE] plugin-mount: $msg")
                 else System.out.println("[plugin-mount] $msg")
             },
+            taskDrainHook = { _, face -> drainPluginAiTasks(face) },
         )
         // 钉选默认私有服务读取（资源中心页同键单源；null = 未钉选走纯公共回退）。
         val localPluginsSource = com.zzh.goodhub.mcpbridge.LocalPluginsSourceBridge(
@@ -248,6 +343,8 @@ class NativeShellActivity : ComponentActivity() {
             runCatching { remoteRuntime.refresh() }
                 .onFailure { System.err.println("[DEGRADE] remote initial mount: $it") }
         }.start()
+        // BYOK profile 迁移批已随默认配置退役（2026-12-17 用户拍板去掉默认配置）：
+        // 云端模型一律走设置页用户自建 BYOK profile，无 env 播种、无 env-default 回退。
         val chatSource = buildChatSource(consentController, taskLedger, modelsRoot, pluginRuntime, remoteRuntime)
         val taskLedgerAdapter = com.zzh.goodhub.ui.pages.TaskLedgerUiSourceBridge(taskLedger)
         // PC 网关服务面（网关D）：Guarded 链复用（PC 路恒全屏呼叫——foreground=false），
@@ -492,31 +589,134 @@ class NativeShellActivity : ComponentActivity() {
     /**
      * 云路动态引擎面构造单源（反向 sampling 接线批提取，消第二副本）：每次 send
      * 读 preferred profile 动态构造 BYOK 引擎（保真A｜2 语义随迁）；BYOK profile
-     * 缺席且 .env 缺省缺 → null（消费方降级，禁静默）。
+     * 缺席 → null（消费方降级，禁静默）。
      */
+    /**
+     * M1 认领消费排空（ai-app-split §3 Notify-then-Pull 的 Pull 面）：循环
+     * claim_ai_task → 按任务动作路由推理（llm_tags = 云端单发）→ apply_ai_result
+     * 回写，直到 idle/出错。云端未装配或动作不支持时按契约 apply note
+     * （failed 收尾），禁任务留 processing 僵尸。apply 失败即退出本轮（下轮
+     * 周期再试），防同任务死循环。
+     */
+    private fun drainPluginAiTasks(face: com.zzh.goodhub.mcpbridge.LocalPluginFace) {
+        while (true) {
+            val claimed = runCatching {
+                face.execute(goodhub.core.tool.AssembledToolCall("m1", "claim_ai_task", "{}"))
+            }.getOrElse { return }
+            if (claimed.isError) return
+            val payload = runCatching {
+                com.google.gson.JsonParser.parseString(claimed.content).asJsonObject
+            }.getOrNull() ?: return
+            val status = payload.get("status")?.takeIf { it.isJsonPrimitive }?.asString ?: return
+            if (status != "claimed") return // idle / not_found = 排空完成
+            val taskId = payload.get("task_id")?.asString ?: return
+            val itemId = payload.get("item_id")?.asString ?: return
+            val taskAction = payload.get("task_action")?.asString ?: return
+            val text = payload.get("text")?.asString ?: ""
+            // 动作类型归一（"template_apply:<id>" 类带后缀动作取冒号前主类型）
+            when (val actionKind = taskAction.substringBefore(":")) {
+                "llm_tags" -> {
+                    val engine = byokEngineFace()
+                    val tags: List<String>? = engine?.let { cloud ->
+                        runCatching {
+                            val texts = com.zzh.goodhub.mcpbridge.CloudSamplingEngineFace(cloud).sendText(
+                                listOf(
+                                    goodhub.core.mcp.SystemChatMessage("你是标签提取器。输出严格为 JSON 字符串数组。"),
+                                    goodhub.core.mcp.UserChatMessage(
+                                        "从以下条目内容提取 3~5 个贴合内容的中文短语标签，只返回一个 JSON 字符串数组，不要输出其他文字。\n\n正文：\n$text",
+                                    ),
+                                ),
+                                maxTokens = 256,
+                            )
+                            val raw = texts.joinToString("")
+                                .trim()
+                                .removePrefix("```json").removePrefix("```")
+                                .removeSuffix("```").trim()
+                            com.google.gson.JsonParser.parseString(raw).asJsonArray.map { it.asString }
+                        }.getOrNull()
+                    }
+                    if (tags.isNullOrEmpty()) {
+                        applyM1Result(face, taskId, itemId, note = "宿主云端推理未产出标签（云端未装配或解析失败）")
+                    } else {
+                        applyM1Result(face, taskId, itemId, tags = tags)
+                    }
+                }
+                "template_apply" -> {
+                    // 模板任务（ai-template.md §6）：claim 显式回 template_id + 正文 text；
+                    // 宿主 resources/read 取派生 skill → 云端按 skill 处理正文 → 回写模板三列
+                    //（apply_ai_result 契约：只写 template_id/template_output/template_output_anchor，原文不动）。
+                    val templateId = payload.get("template_id")?.takeIf { it.isJsonPrimitive }?.asString
+                    val engine = byokEngineFace()
+                    val output: String? = if (templateId.isNullOrBlank()) null else engine?.let { cloud ->
+                        runCatching {
+                            val skill = face.readResource("goodshare://templates/$templateId")
+                            if (skill.isBlank()) return@runCatching null
+                            val texts = com.zzh.goodhub.mcpbridge.CloudSamplingEngineFace(cloud).sendText(
+                                listOf(
+                                    goodhub.core.mcp.SystemChatMessage(
+                                        "你是内容生产助手。严格按照给定模板的要求处理内容，直接输出处理结果正文，" +
+                                            "不要输出解释、前言或代码块包裹。\n\n模板要求：\n$skill",
+                                    ),
+                                    goodhub.core.mcp.UserChatMessage(text),
+                                ),
+                                maxTokens = 2048,
+                            )
+                            texts.joinToString("")
+                                .trim()
+                                .removePrefix("```markdown").removePrefix("```")
+                                .removeSuffix("```").trim()
+                                .ifBlank { null }
+                        }.getOrNull()
+                    }
+                    if (output.isNullOrBlank()) {
+                        applyM1Result(face, taskId, itemId, note = "宿主云端推理未产出模板结果（云端未装配/模板读取失败/解析失败）")
+                    } else {
+                        applyM1Result(face, taskId, itemId, templateOutput = output, templateId = templateId)
+                    }
+                }
+                else -> applyM1Result(face, taskId, itemId, note = "宿主暂不支持任务动作: $taskAction")
+            }
+        }
+    }
+
+    /** M1 apply 回写（ai-app-split §3.4：summary_md / tags / template_output / note 至少一项）。 */
+    private fun applyM1Result(
+        face: com.zzh.goodhub.mcpbridge.LocalPluginFace,
+        taskId: String,
+        itemId: String,
+        tags: List<String>? = null,
+        note: String? = null,
+        templateOutput: String? = null,
+        templateId: String? = null,
+    ) {
+        val argsJson = com.google.gson.JsonObject().apply {
+            addProperty("task_id", taskId)
+            addProperty("id", itemId)
+            if (!tags.isNullOrEmpty()) {
+                add("tags", com.google.gson.JsonArray().apply { tags.forEach { add(it) } })
+            }
+            if (!templateOutput.isNullOrBlank()) addProperty("template_output", templateOutput)
+            if (!templateId.isNullOrBlank()) addProperty("template_id", templateId)
+            if (!note.isNullOrBlank()) addProperty("note", note)
+        }.toString()
+        val r = face.execute(goodhub.core.tool.AssembledToolCall("m1", "apply_ai_result", argsJson))
+        if (r.isError) {
+            System.err.println("[DEGRADE] m1 apply_ai_result failed: ${r.content.take(200)}")
+            throw IllegalStateException("apply_ai_result 回写失败") // 中断本轮排空，防同任务死循环
+        }
+    }
+
     private fun byokEngineFace(): com.zzh.goodhub.mcpbridge.CloudLlmEngineFace? {
         val byok = buildByokStore()
         val profiles = byok.load()
         val preferredId = byok.preferredProfileId() ?: profiles.firstOrNull()?.id
-        val profile = profiles.firstOrNull { it.id == preferredId }
-        val apiKey = profile?.let { byok.apiKey(it.id) }
-        // 云端默认配置（用户拍板：云端用 .env 默认配置）——BYOK profile 缺席时
-        // 回退 BuildConfig 注入面（构建期从仓根 .env 注入 TEST_LLM_* 三键）。
-        val cloudProfile: ByokStoreBridge.ByokProfile =
-            profile?.let { p ->
-                ByokStoreBridge.ByokProfile(
-                    id = p.id, name = p.name, protocol = p.protocol,
-                    baseUrl = p.baseUrl, model = p.model,
-                )
-            } ?: BuildConfig.CLOUD_BASE_URL.takeIf { it.isNotEmpty() }?.let { baseUrl ->
-                ByokStoreBridge.ByokProfile(
-                    id = "env-default", name = "默认云端",
-                    protocol = ByokProtocol.openaiCompatible,
-                    baseUrl = baseUrl, model = BuildConfig.CLOUD_MODEL,
-                )
-            } ?: return null
-        val key = apiKey ?: BuildConfig.CLOUD_API_KEY
-        if (key.isEmpty()) return null
+        val profile = profiles.firstOrNull { it.id == preferredId } ?: return null
+        val key = byok.apiKey(profile.id)
+        if (key.isNullOrEmpty()) return null
+        val cloudProfile = ByokStoreBridge.ByokProfile(
+            id = profile.id, name = profile.name, protocol = profile.protocol,
+            baseUrl = profile.baseUrl, model = profile.model,
+        )
         return object : com.zzh.goodhub.mcpbridge.CloudLlmEngineFace {
             private fun current(): ByokCloudEngine {
                 val preferredId = byok.preferredProfileId()
@@ -568,33 +768,6 @@ class NativeShellActivity : ComponentActivity() {
         return try {
             val byok = buildByokStore()
             val profiles = byok.load()
-            val preferredId = byok.preferredProfileId() ?: profiles.firstOrNull()?.id
-            val profile = profiles.firstOrNull { it.id == preferredId }
-            val apiKey = profile?.let { byok.apiKey(it.id) }
-            // 云端默认配置（用户拍板：云端用 .env 默认配置）——BYOK profile 缺席时
-            // 回退 BuildConfig 注入面（构建期从仓根 .env 注入 TEST_LLM_* 三键）。
-            val cloudProfile: ByokStoreBridge.ByokProfile? =
-                profile?.let { p ->
-                    ByokStoreBridge.ByokProfile(
-                        id = p.id, name = p.name, protocol = p.protocol,
-                        baseUrl = p.baseUrl, model = p.model,
-                    )
-                } ?: BuildConfig.CLOUD_BASE_URL.takeIf { it.isNotEmpty() }?.let { baseUrl ->
-                    ByokStoreBridge.ByokProfile(
-                        id = "env-default", name = "默认云端",
-                        protocol = ByokProtocol.openaiCompatible,
-                        baseUrl = baseUrl, model = BuildConfig.CLOUD_MODEL,
-                    )
-                }
-            if (cloudProfile == null) {
-                System.err.println("[DEGRADE] native-shell: BYOK profile 与 .env 默认配置均缺席，聊天走降级渲染态")
-                return null
-            }
-            val key = apiKey ?: BuildConfig.CLOUD_API_KEY
-            if (key.isEmpty()) {
-                System.err.println("[DEGRADE] native-shell: 云路 API key 缺席，聊天走降级渲染态")
-                return null
-            }
             // Guarded 链装配（架构债 #29 补线）：L2 delegate 双路（前台应用内卡 /
             // 后台全屏醒目呼叫）+ 记忆工具面（update_memory=L2 确认卡消费方）。
             val app = application as GoodhubApplication
@@ -607,8 +780,19 @@ class NativeShellActivity : ComponentActivity() {
                 dir = java.io.File(filesDir, "sandbox-memory"),
             )
             // 云路动态装配面（保真A｜2 语义随迁；反向 sampling 批提取为构造单源）：
-            // 每次 send 读 preferred profile 动态构造 BYOK 引擎。
-            val cloudFace = byokEngineFace() ?: return null
+            // 每次 send 读 preferred profile 动态构造 BYOK 引擎。装配期不再强制
+            // profile 在位——缺席延迟到 send 时报错（用户后配 profile 免重启生效，
+            // 修复「编排桥未接入（聊天批⑥）」一次性装配快照缺陷 2026-12-17）。
+            val cloudFace = object : com.zzh.goodhub.mcpbridge.CloudLlmEngineFace {
+                private fun delegate() = byokEngineFace()
+                    ?: error("云端引擎缺席（BYOK profile 未配置）")
+                override val name: String
+                    get() = runCatching { delegate().name }.getOrDefault("云端（未配置）")
+                override fun send(
+                    request: goodhub.core.cloud.CloudChatRequest,
+                    onActivity: (() -> Unit)?,
+                ): Sequence<goodhub.core.cloud.CloudStreamEvent> = delegate().send(request, onActivity)
+            }
             // 端侧引擎面（引擎客户端接线批）：控制面经 EngineClient（bind 于 onCreate），
             // 模型解析 = 磁盘注册表 + 选择 prefs；事件回调挂/摘 = EngineClient 收口位。
             val deviceFace = com.zzh.goodhub.mcpbridge.EngineDeviceFace(
@@ -632,6 +816,14 @@ class NativeShellActivity : ComponentActivity() {
                     com.zzh.goodhub.engine.EngineClient.onEngineDied = cb
                     com.zzh.goodhub.engine.EngineClient.onIpcDeadlock = cb
                     com.zzh.goodhub.engine.EngineClient.onProcessDied = cb
+                },
+                // 等闸失败重连（2026-12-18 修「TTL 驱逐后端侧 10s 空等切云」）：驱逐
+                // noteGone 后 gate 永不自行恢复——未连接走 bind 重连（onServiceConnected
+                // → initEngine → noteReady）；已连接走 reviveReady（bind 幂等早退 +
+                // initEngine 重放补 noteReady）。
+                reconnect = {
+                    com.zzh.goodhub.engine.EngineClient.bind(applicationContext)
+                    com.zzh.goodhub.engine.EngineClient.reviveReady()
                 },
                 isForeground = {
                     (application as GoodhubApplication).resumedActivity != null
@@ -755,9 +947,9 @@ class NativeShellActivity : ComponentActivity() {
             )
             // 模型面板数据（保真A｜2 云端真清单 + 引擎接线批端侧真清单/选择态）。
             val preferredNow = byok.preferredProfileId()?.let { id -> profiles.firstOrNull { it.id == id } }
-            val effectiveProfile = preferredNow ?: cloudProfile
+            val effectiveProfile = preferredNow
             // 药丸文案语义（保真 UI 债）：原版「自动（云…）」= 云优先自动路由口径。
-            val modelSummary = "自动（云端 · ${effectiveProfile.model}）"
+            val modelSummary = effectiveProfile?.let { "自动（云端 · ${it.model}）" } ?: "自动（云端 · 未配置）"
             val deviceModels = com.zzh.goodhub.mcpbridge.ModelRegistry.scan(modelsRoot)
             val selectedDevice = com.zzh.goodhub.mcpbridge.ModelRegistry.readSelection(
                 modelsRoot,
@@ -776,7 +968,7 @@ class NativeShellActivity : ComponentActivity() {
                 cloudEngines = profiles.map {
                     com.zzh.goodhub.ui.chat.CloudEngineOption(it.id, it.name, it.model)
                 },
-                preferredCloudId = effectiveProfile.id.takeIf { profiles.any { p -> p.id == it } },
+                preferredCloudId = effectiveProfile?.id?.takeIf { id -> profiles.any { p -> p.id == id } },
             )
             // 会话持久化服务门面（保真A｜1）：生产目录 = filesDir（应用支持目录面），
             // 每会话一 JSON + 配额账本；init 列会话 + 恢复配额。
@@ -793,10 +985,16 @@ class NativeShellActivity : ComponentActivity() {
                 onCloudEngineSelected = { id -> byok.setPreferredProfileId(id) },
                 // 端侧模型切换（引擎客户端接线批）：面板选中即落盘选择键（ModelRegistry
                 // readSelection 下次路由即用；装载随冷装载协调懒触发）。
+                // 2026-12-17 修「选端侧模型后无法使用」：路由来源独立于模型选择
+                // （默认自动=云端优先），选中端侧模型后路由仍走云端——端侧永不
+                // 生效。选中即同步切「优先端侧」，符合选择即生效预期。
                 onDeviceModelSelected = { dir ->
                     onDevicePrefs.edit()
                         .putString(com.zzh.goodhub.mcpbridge.ModelRegistry.SELECTION_KEY, dir)
                         .apply()
+                    getSharedPreferences(
+                        com.zzh.goodhub.ui.chat.NATIVE_PREFS, Context.MODE_PRIVATE,
+                    ).edit().putBoolean("routing.preferOnDevice", true).apply()
                 },
                 // Run 期前台保活（run 级 FGS）：后台全屏呼叫路前置——无 FGS 时 ROM
                 // 管控（cached freezer/Thanox）挂起后台进程，云路 ECONNABORTED。

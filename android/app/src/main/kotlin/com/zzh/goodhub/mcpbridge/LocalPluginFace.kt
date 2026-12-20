@@ -116,6 +116,27 @@ class LocalPluginFace(
         schemasRef = out.toList()
     }
 
+    /**
+     * resources/read 桥（模板任务消费通道）：goodshare://templates/{id} 的派生 skill
+     * 只读视图（ai-template.md §6 契约——claim 显式回 template_id、宿主经此取 skill）。
+     * tools 面正交的资源通道：Face 既有 execute 仅 tools/call，模板 skill 无工具可取。
+     * 模板不存在/URI 非法按 MCP 错误抛出，调用方 runCatching 兜。 */
+    fun readResource(uri: String): String {
+        val result = client.call("resources/read", JsonObject().apply { addProperty("uri", uri) })
+        val obj = result?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: throw McpProtocolException("resources/read result is null")
+        val texts = mutableListOf<String>()
+        val contents = obj.get("contents")
+        if (contents != null && contents.isJsonArray) {
+            for (c in contents.asJsonArray) {
+                if (c.isJsonObject) {
+                    c.asJsonObject.strOrNull("text")?.let { texts.add(it) }
+                }
+            }
+        }
+        return texts.joinToString("\n")
+    }
+
     override fun execute(call: AssembledToolCall): ToolExecutionResult {
         val result = executeInner(call)
         val audit = opsAudit
