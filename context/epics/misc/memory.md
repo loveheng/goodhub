@@ -41,4 +41,4 @@ last-merge: 2026-11-07
 - 2026-11-06~07 真机事故与 chaos：integration_test 卸载宿主清数据事故（模型资产/会话清空后已恢复，已录 lessons；e2e 用例 `model_switch_e2e_test.dart` 留档待有状态安全路径复用）；chaos 断言框架落地但注入受限实证——非 root 三路全拒（kill -9 SELinux/run-as seapp_context/am kill FGS 豁免），注入位=debug action kill_engine（复用 cold-reload-restart 自杀契约）待扩面，严禁假绿。
 
 ## 断点
-- [断点] 下一步：misc devlog 已归并 memory.md（total-merged 6，2026-10-19~11-07 全条目提炼）；下一步 = 全局待办 GROOM 洗盘（62>30）+ done.md 行格式 1 处
+- [断点] 下一步：等待真机验证通知关闭按钮；无待办则等待新子任务

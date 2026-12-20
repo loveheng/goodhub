@@ -14,7 +14,7 @@ import android.util.Log
 /// 运行于 `:engine` 独立进程（Manifest android:process=":engine"），与主进程经
 /// Binder/AIDL 控制面 + UDS socketpair 数据面通信（on-device-npu-deployment.md
 /// §6.1/§6.2）：NPU 驱动 Panic 或 OOM 仅使主进程收到 EngineDiedException 切云，
-/// 绝不拖垮 Flutter 主进程。
+/// 绝不拖垮主进程。
 ///
 /// S1-2：控制面 AIDL 契约 Stub 落地（IOnDeviceEngineService，总纲 §2 方法集）。
 /// S2 正式接线：推理后端 = Genie 持久会话（[GenieSession]，替换 S1-5 Mock
@@ -28,6 +28,12 @@ class EngineService : Service() {
         // ==== S3-2 FGS 前台预挂（NPU 稿 §6.2 v2.7）====
         private const val FGS_CHANNEL_ID = "engine_generation"
         private const val FGS_NOTIFICATION_ID = 1001
+
+        /// 通知「关闭」按钮动作（2026-12-18 用户需求）：下拉栏手动释放端侧引擎
+        /// ——走既有 release 链（abort + lifecycle.onRelease → onEvict =
+        /// 权重释放 + 上行主进程 + stopFgs），非生硬杀进程；下次使用主进程
+        /// loadModel 重新拉起。
+        private const val ACTION_RELEASE = "com.zzh.goodhub.engine.ACTION_RELEASE"
 
         /// 长生成 FGS 挂载阈值：maxTokens ≥ 256 视为「可能耗时」（§6.2
         /// 「generate() 发起且判定可能耗时时即附着」的判定口径；实测 ~60ms/
@@ -115,10 +121,19 @@ class EngineService : Service() {
     private fun promoteFgs(title: String) {
         try {
             val icon = applicationInfo.icon
+            // 通知「关闭」按钮（2026-12-18 用户需求）：手动释放引擎。
+            // PendingIntent.getService = 服务未绑定态也可达（通知动作属用户交互，
+            // Android 12+ 后台启动限制豁免）；释放链见 [releaseEngineNow]。
+            val releaseIntent = Intent(ACTION_RELEASE).setClass(this, EngineService::class.java)
+            val releasePi = android.app.PendingIntent.getService(
+                this, 0, releaseIntent,
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+            )
             val notification = android.app.Notification.Builder(this, FGS_CHANNEL_ID)
                 .setContentTitle(title)
                 .setSmallIcon(if (icon != 0) icon else android.R.drawable.stat_notify_sync)
                 .setOngoing(true)
+                .addAction(0, "关闭", releasePi)
                 .build()
             startForeground(
                 FGS_NOTIFICATION_ID,
@@ -952,8 +967,7 @@ class EngineService : Service() {
             // checkStatus 回落 assetMissing；重新可用须 loadModel（资产在盘，
             // 二次暖机秒级，不重下载）。
             Log.d(TAG, "releaseEngine: abort in-flight + lifecycle release (COLD-EVICTED)")
-            session.abort()
-            lifecycle.onRelease()
+            releaseEngineNow()
         }
 
         // M4 Contract：checkStatus 轮询面已退役——状态唯一来源 = checkSession
@@ -1047,6 +1061,25 @@ class EngineService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder = stub
+
+    /// 通知「关闭」按钮受理（2026-12-18）：与 binder releaseEngine 同一条
+    /// 释放链（abort 在途 + lifecycle.onRelease → onEvict 回调收口 =
+    /// 权重/数据面释放 + 上行主进程 + stopFgs）。绑定态下 stopSelf 不终结
+    /// 进程，仅结束 started 态；进程存活交回主进程绑定优先级 + LMK。
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RELEASE) {
+            Log.i(TAG, "release requested from notification (manual close)")
+            releaseEngineNow()
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    /// 共享释放实现（binder releaseEngine 与通知关闭按钮同源；状态机单源纪律）。
+    private fun releaseEngineNow() {
+        session.abort()
+        lifecycle.onRelease()
+    }
 
     override fun onLowMemory() {
         super.onLowMemory()
