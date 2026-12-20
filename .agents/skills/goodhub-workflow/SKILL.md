@@ -126,6 +126,10 @@ adb logcat -s flutter:*                  # 过滤 Flutter 运行时日志（黑�
 toolbox run build-apk --install          # apk  # 构建 debug 包并 adb 安装（内置设备已装版本防降级守卫）
 toolbox run debug-bridge --device <ID> <state|logs|ui-tree|action|navigate|ping>  # dbg  # AI 调试桥 CLI（薄管道透传，端点契约见 docs/design/ai-debug-bridge.md）
 toolbox run debug-bridge --device <ID> capture <start|stop|tail|status> [--dir <path>]  # 会话级日志采集（流式 logcat + 桥结构化日志增量去重 + focus 重点；产物默认 /tmp/goodhub-capture，契约见 docs/design/ai-debug-bridge.md §12）
+toolbox run ui-agent --json                       # uia  # AI 客户端预检：桥发现 + /debug/self-check 端口注入（不跑任务）
+toolbox run ui-agent run --builtin pages-smoke    # 页面 UI 自动化烟测：7 步（主页+五页+回主页）+ JSON 报告（--report 落盘）
+toolbox run ui-agent run --scenario scripts/agent-tools/scenarios/goodhub-ui-regression.json  # 页面交互回归：14 步（输入框读写/设置分区/资源中心四 Tab/各页核心内容）
+toolbox run ui-agent flow --target /shell/update  # 编排闭环：capabilities → plan → runs → 轮询（AI_INTEGRATION.md §4.7/§7）
 ```
 
 > 装机纪律：`integration_test` 跑完后 `app-debug.apk` 会被测试壳入口覆盖，装机验证前必须先 `flutter build apk --debug` 重建正式入口（根因查 lessons.md android-ops 节）。

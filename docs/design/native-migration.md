@@ -132,3 +132,4 @@ coordinator 编排语义（AgentLoop 状态机、hybrid 装配路由、工具调
 ## 7. 决策日志
 
 - 2026-11-18：B3 全量迁移档位拍板（用户，参考 shiguang native-migration 过程）；方法论文档本稿立项。
+- 2026-11-22：[SSOT 修正] 面②「ServerEndpointForm 表单缺失（BLOCKED-缺陷）」→ 表单已在 62d395e（2026-11-21 插件挂载/远程端点/sampling 反向批）实现入库，NodesSection 接线在位；剩余远程端点全链真机验收已于 2026-12-17 通过（用户确认）——native-migration 验收义务全清。
