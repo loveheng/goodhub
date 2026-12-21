@@ -118,6 +118,16 @@ class ToolRouter(
         hasPending = true
     }
 
+    /** ②（2026-12-21 E2E 实证）：use_server/activate 同轮即时生效——提交 pending
+     *  并刷新 Run 内快照，后续 execute 当轮即可走新私有域。maskTool 投影仍锚
+     *  Run 启动快照（plan 期捕获），不受本刷新影响。 */
+    fun commitSlotNow(serverId: String?) {
+        pendingSlot = serverId
+        hasPending = true
+        commitPendingSlot()
+        if (hasRunSlot) runSlot = activePrivateServerId
+    }
+
     /**
      * 切域事务提交点：已 pending 的槽位请求落到活跃槽位。提交前取消/失败不调用
      * 本方法（pending 随 [endRun] 丢弃），提交后取消/失败不回滚（切换是显式意图）。

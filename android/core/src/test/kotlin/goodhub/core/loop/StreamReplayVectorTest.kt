@@ -29,6 +29,7 @@ class StreamReplayVectorTest {
     private fun render(events: List<AgentLoopEvent>): List<String> = events.map { e ->
         when (e) {
             is LoopTextDelta -> "text:${e.text}"
+            is LoopThinkingDelta -> "thinking:${e.text}" // 思考轨帧（D8：展示 only，不进正文流）
             LoopToolProgress -> "progress"
             is LoopToolCallStarted -> "started:${e.call.name}"
             is LoopToolCallFinished -> "finished:${e.call.name}|${e.result.content}|err=${e.result.isError}"

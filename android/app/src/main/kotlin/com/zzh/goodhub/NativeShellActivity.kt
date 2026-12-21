@@ -360,6 +360,10 @@ class NativeShellActivity : ComponentActivity() {
         // 网关会话豁免集（网关会话批）：owner = 网关装配面，跨请求共享「记住该工具」；
         // GatewayServer stop 即清（C7 会话终 = 豁免终）。
         val gatewaySessionGrants = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        // ②③ 会话批：会话级绑定/豁免读取位（声明为局部函数——构造后赋值；
+        // 请求期才执行，彼时 gatewayServer 已就绪）。
+        var gatewaySessionBinding: (String) -> String? = { _ -> null }
+        var gatewaySessionGrantsFor: (String) -> MutableSet<String> = { _ -> java.util.concurrent.ConcurrentHashMap.newKeySet() }
         val gatewayServer = com.zzh.goodhub.mcpbridge.GatewayServer(
             executor = com.zzh.goodhub.chat.ChatRunExecutorFactory.buildGuardedChain(
                 gateDelegate = gatewayGate,
@@ -369,6 +373,9 @@ class NativeShellActivity : ComponentActivity() {
             ),
             audit = { tool, ok, error -> gatewayMemoryStore.audit("pc-gateway", tool, ok, error) },
             sharedSessionGrants = gatewaySessionGrants,
+            // initialize 握手 serverInfo（② conformance 适配批）：BuildConfig 真版本
+            // （与 debug 桥 state 快照同源）——标准 MCP 客户端首帧即读宿主身份。
+            serverInfo = mapOf("name" to "goodhub", "version" to BuildConfig.VERSION_NAME),
             // 插件挂载批 + 接线③：每请求消费合并快照（本地插件 + 远程端点，换代即生效）。
             executorProvider = {
                 com.zzh.goodhub.chat.ChatRunExecutorFactory.buildGuardedChain(
@@ -390,7 +397,41 @@ class NativeShellActivity : ComponentActivity() {
                     ),
                 )
             },
+            // ②③ 会话批：会话在场走会话级执行器——连接级私有绑定随会话持久
+            // （use_server 占槽写回后，后续 tools/list 与 tools/call 同会话生效；
+            // 未带会话头的既有单帧客户端回落上方无会话语义路径，零破坏）。
+            sessionExecutorProvider = { sid ->
+                val snap = com.zzh.goodhub.mcpbridge.RemoteServerRuntime.merge(
+                    pluginRuntime.snapshot(),
+                    remoteRuntime.snapshot(),
+                )
+                com.zzh.goodhub.chat.ChatRunExecutorFactory.buildGuardedChain(
+                    gateDelegate = gatewayGate,
+                    memoryStore = gatewayMemoryStore,
+                    onNotice = null,
+                    pluginSnapshot = snap,
+                    // 会话绑定三态：未占槽（null）→ 纯公共面（不回退宿主钉选——
+                    // 与 Dart 版「连接级绑定不改宿主槽位」同语义）；
+                    // 显式清空（""）→ 纯公共；占槽（id）→ 该私有域进面。
+                    sessionBound = gatewaySessionBinding(sid),
+                    sharedSessionGrants = gatewaySessionGrantsFor(sid),
+                )
+            },
+            sessionToolsProvider = { sid ->
+                val snap = com.zzh.goodhub.mcpbridge.RemoteServerRuntime.merge(
+                    pluginRuntime.snapshot(),
+                    remoteRuntime.snapshot(),
+                )
+                com.zzh.goodhub.chat.ChatRunExecutorFactory.gatewayToolSchemas(
+                    snap,
+                    gatewaySessionBinding(sid),
+                )
+            },
         )
+        // ②③ 会话批：会话级绑定/豁免读取位绑定真身（构造后赋值——请求期才
+        // 执行，彼时 gatewayServer 已就绪；占位默认值仅防初始化窗口误调）。
+        gatewaySessionBinding = { sid -> gatewayServer.sessionBinding(sid) }
+        gatewaySessionGrantsFor = { sid -> gatewayServer.sessionGrantsFor(sid) }
         val composeView = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
             setContent {

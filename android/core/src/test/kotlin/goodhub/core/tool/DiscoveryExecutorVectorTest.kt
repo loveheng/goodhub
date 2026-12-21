@@ -65,9 +65,7 @@ class DiscoveryExecutorVectorTest {
         val router = router()
         val r = assemblerExec(executor(router), "activate_server_tools", "priv1")
         assertTrue(r.content.contains("单一私有域"))
-        // F5：提交前 Run 内槽位不变（pending 事务），提交点后生效
-        assertEquals(null, router.activePrivateServerId)
-        router.commitPendingSlot()
+        // ②（2026-12-21）：use_server/activate 同轮即时生效——提交点前移到执行点
         assertEquals("priv1", router.activePrivateServerId)
     }
 
@@ -77,8 +75,8 @@ class DiscoveryExecutorVectorTest {
         router.requestSlot("priv1")
         router.commitPendingSlot()
         val r = assemblerExec(executor(router), "use_server", "all")
-        assertTrue(r.content.contains("已请求清空私有槽位"))
-        router.commitPendingSlot()
+        // ②（2026-12-21）：同轮即时生效——清空在执行点即落
+        assertTrue(r.content.contains("已清空私有槽位"))
         assertEquals(null, router.activePrivateServerId)
     }
 

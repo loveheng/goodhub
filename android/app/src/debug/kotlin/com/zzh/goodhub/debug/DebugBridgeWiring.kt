@@ -99,7 +99,7 @@ object DebugBridgeWiring {
             ),
         )
 
-        val registry = buildRegistry(actions)
+        val registry = buildRegistry(actions, app)
 
         val bridge = DebugBridge(
             stateProvider = { appState(app) },
@@ -180,9 +180,9 @@ object DebugBridgeWiring {
      * 抽屉/确认卡浮层；边动作 = shell_* 三动作（注册进 actionRegistry 后由
      * SDK 分派总线优先消费，未注册路径回落 actionHandler）。
      */
-    private fun buildRegistry(actions: DebugActions): CapabilityRegistry {
+    private fun buildRegistry(actions: DebugActions, app: GoodhubApplication): CapabilityRegistry {
         val registry = CapabilityRegistry()
-        registerShellActions(registry)
+        registerShellActions(registry, app)
         // 内置动作收编单总线（README 装配契约）：tap_node/set_text/... 与 shell_* 同源分派
         actions.registerInto(registry.actionRegistry)
 
@@ -381,7 +381,7 @@ object DebugBridgeWiring {
         ShellPage.TASK_LEDGER -> emptyList()
     }
 
-    private fun registerShellActions(registry: CapabilityRegistry) {
+    private fun registerShellActions(registry: CapabilityRegistry, app: GoodhubApplication) {
         registry.actionRegistry.register(
             ActionDescriptor(
                 id = DebugNavGraph.ACTION_NAVIGATE,
@@ -432,6 +432,17 @@ object DebugBridgeWiring {
             ) { _, _ ->
                 ShellNavBus.resetToHome()
                 ActionResult(ok = true, data = mapOf("ok" to true, "top" to "CHAT_HOME"))
+            },
+        )
+        // AIDL 接缝探针（2026-12-21）：直连插件服务跑契约向量（发现/bind/initialize/
+        // tools-list/F1 异步/负向错误码），不经宿主传输层状态机。
+        registry.actionRegistry.register(
+            ActionDescriptor(
+                id = "aidl_probe",
+                description = "AIDL 接缝探针：直连插件服务跑契约向量（发现/bind/initialize/tools-list/F1 异步/负向）",
+            ) { _, _ ->
+                val d = AidlSeamProbe.run(app, "app.shiguang.shiguang")
+                ActionResult(ok = d["ok"] as? Boolean ?: false, data = d)
             },
         )
     }

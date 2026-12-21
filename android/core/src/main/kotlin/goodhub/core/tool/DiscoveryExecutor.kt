@@ -85,14 +85,14 @@ class DiscoveryExecutor(
             // F5：私有激活与 use_server 同事务——走 pending（提交点 = ToolResultMessage
             // 落历史后 commitPendingSlot），与 use_server 同拍。
             val previous = router.activePrivateServerId
-            router.requestSlot(serverId)
+            router.commitSlotNow(serverId)
             val count = router.schemasFor(serverId).size
             return ToolExecutionResult(
                 content = if (previous == serverId) {
                     "私有服务 $serverId 已在槽位（$count 个工具）。"
                 } else {
                     "已激活私有服务 $serverId（$count 个工具，单一私有域）" +
-                        (previous?.let { "，替换原私有域 $it" } ?: "") + "；新工具面自下一轮生效。"
+                        (previous?.let { "，替换原私有域 $it" } ?: "") + "；本轮即可调用其工具。"
                 },
                 isError = false,
             )
@@ -124,10 +124,11 @@ class DiscoveryExecutor(
         }
         if (serverId == USE_SERVER_ALL) {
             // pending：提交点 = ToolResultMessage 落历史后
-            router.requestSlot(null)
+            val previous = router.activePrivateServerId
+            router.commitSlotNow(null)
             return ToolExecutionResult(
-                content = router.activePrivateServerId?.let {
-                    "已请求清空私有槽位（原私有域 $it 工具摘除），新工具面自下一轮生效；公共面常驻不变。"
+                content = previous?.let {
+                    "已清空私有槽位（原私有域 $it 工具摘除），本轮即时生效；公共面常驻不变。"
                 } ?: "当前无激活私有域，公共面常驻不变。",
                 isError = false,
             )
@@ -145,9 +146,11 @@ class DiscoveryExecutor(
                 isError = false,
             )
         }
-        // 私有：pending 切域请求（提交点 = ToolResultMessage 落历史之后）。
+        // 私有：同轮即时生效（② 2026-12-21 E2E 实证——下一轮语义叠加每轮无
+        // 状态上下文，使私有服务首次写任务在对话流内不可单轮完成；提交点前移
+        // 到执行点，maskTool 投影仍锚 Run 启动快照不受影响）。
         val previous = router.activePrivateServerId
-        router.requestSlot(serverId)
+        router.commitSlotNow(serverId)
         val count = router.schemasFor(serverId).size
         return ToolExecutionResult(
             content = if (previous == serverId) {
@@ -155,7 +158,7 @@ class DiscoveryExecutor(
             } else {
                 "已切换私有域至 $serverId（$count 个工具）" +
                     (previous?.let { "，替换原私有域 $it" } ?: "") +
-                    "；新工具面自下一轮生效，公共面不受影响。用 use_server(server_id: \"all\") 清空槽位。"
+                    "；本轮即可调用其工具，公共面不受影响。用 use_server(server_id: \"all\") 清空槽位。"
             },
             isError = false,
         )

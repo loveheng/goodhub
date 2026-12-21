@@ -110,6 +110,9 @@ object ChatRunExecutorFactory {
                 adapterRef[0] = adapter
                 val loop = AgentLoop(
                     engine = adapter,
+                    // ③（2026-12-21 E2E 实证）：缺省 8 轮在多工具编排（读盘点+私有域
+                    // 重试）下不足以收敛，撞上限即整个 run 失败——云端编排提额至 16。
+                    maxTurns = 16,
                     executor = { call ->
                         // Loop ToolCall → 链 AssembledToolCall 形状适配（#29 补线：
                         // argumentsJson 随聚合结算帧全量透传，禁再截断为 "{}"）。
@@ -287,14 +290,17 @@ object ChatRunExecutorFactory {
         }
     }
 
-    /** PC 网关 tools/list 投影（海关 F1.9：只回 shared；前缀名 + inputSchema）。 */
+    /** PC 网关 tools/list 投影（海关 F1.9：只回 shared；前缀名 + inputSchema）。
+     *  ②③：[sessionPrivateId] 非空 = 该连接已占槽该私有域——其全量工具进面
+     *  （绑定即信任边界，Dart 版投影管道豁免一同语义；宿主内部机主视图除外）。 */
     fun gatewayToolSchemas(
         snapshot: com.zzh.goodhub.mcpbridge.LocalPluginRuntime.Snapshot?,
+        sessionPrivateId: String? = null,
     ): List<goodhub.core.tool.ToolSchemaMirror> {
         snapshot ?: return emptyList()
         return snapshot.faces.flatMap { (sid, face) ->
             face.cachedSchemas
-                .filter { it.visibility == "shared" }
+                .filter { it.visibility == "shared" || (sessionPrivateId != null && sid == sessionPrivateId) }
                 .map { s ->
                     s.copy(name = goodhub.core.tool.ToolRouter.prefixed(sid, s.name))
                 }

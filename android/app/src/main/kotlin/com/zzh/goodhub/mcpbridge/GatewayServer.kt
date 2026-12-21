@@ -30,12 +30,30 @@ class GatewayServer(
     /** tools/list 投影位（插件挂载批：海关 F1.9 只回 shared；null = 恒空诚实降级）。 */
     private val toolsProvider: (() -> List<goodhub.core.tool.ToolSchemaMirror>)? = null,
     /**
+     * 会话级执行器提供位（②③ 会话批）：入参 = 会话 id，出参 = 该会话绑定的
+     * 执行链（私有槽位 + 会话豁免集随会话持久）。null = 回落 [executorProvider]
+     * / [executor]（无会话语义，既有测试与单帧客户端零破坏）。
+     * 宿主装配 = NativeShellActivity 按会话重建 buildGuardedChain。
+     */
+    private val sessionExecutorProvider: ((sessionId: String) -> ToolExecutor)? = null,
+    /**
+     * 会话级目录投影位（②③ 会话批）：入参 = 会话 id，出参 = 该会话可见目录
+     * （连接级私有绑定使私有域进面）。null = 回落 [toolsProvider]。
+     */
+    private val sessionToolsProvider: ((sessionId: String) -> List<goodhub.core.tool.ToolSchemaMirror>)? = null,
+    /**
      * 会话豁免集注入位（网关会话批）：调用方在 executorProvider 重建链时把本集
      * 传入 PermissionGateway（经 buildGuardedChain sharedSessionGrants）——「本网
      * 关会话记住该工具」作用域 = start→stop 生命周期；每请求重建链下实例自持
      * 豁免随请求即弃（T3.11 联调实证复选框落空）。stop 即清空（C7 会话终 = 豁免终）。
      */
     private val sharedSessionGrants: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet(),
+    /**
+     * initialize 应答的 serverInfo（② conformance 适配批）：null = 内置缺省
+     * （name=goodhub-gateway / version=unknown，纯 JVM 测试无 BuildConfig 语境）。
+     * 宿主装配传 BuildConfig 真版本——标准 MCP 客户端握手首帧即可读宿主身份。
+     */
+    private val serverInfo: Map<String, String>? = null,
 ) {
 
     private val gson = Gson()
@@ -43,10 +61,42 @@ class GatewayServer(
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
 
+    /**
+     * 入站会话表（② conformance 适配批；语义基准 = Dart 时代 `McpGatewayServer`）：
+     * initialize 下发 `Mcp-Session-Id`，后续请求带该头即复用该会话上下文。
+     *
+     * 会话承载**连接级私有绑定**（`use_server` 占槽写回）——这是 PC 链路
+     * 「占槽跨请求持久」的载体（Dart 版同语义：连接级投影切换，**不改宿主槽位**，
+     * 与「PC 不得改写宿主状态」同权限集合）。
+     *
+     * 兼容口径：未带会话头的请求按纯公共面处理（既有单帧 curl 客户端零破坏）；
+     * 带会话头 = 该会话上下文生效（私有绑定 + 目录投影）。
+     */
+    private val sessions = java.util.concurrent.ConcurrentHashMap<String, GatewaySession>()
+
+    /** 连接处理并发上限（④ 2026-12-21）：每连接一线程模型下防线程无界膨胀。 */
+    private val handlerSlots = java.util.concurrent.Semaphore(16)
+
     val running: Boolean get() = runningFlag.get()
     val sessionGrants: MutableSet<String> get() = sharedSessionGrants
     var boundPort: Int = 0
         private set
+
+    /**
+     * 会话级私有绑定读取（②③ 装配口）：宿主在 sessionExecutorProvider 重建链时
+     * 取本会话的占槽状态喂 buildGuardedChain sessionBound。
+     * null = 该会话未占槽（纯公共面语义——**不回退宿主钉选**，与 Dart 版
+     * 「连接级绑定不改宿主槽位」同语义）；id = 该私有域已占槽。
+     */
+    fun sessionBinding(sessionId: String): String? = sessions[sessionId]?.activePrivateServerId
+
+    /**
+     * 会话级豁免集派生（②③ 装配口）：「记住该工具」按会话隔离持久——
+     * 禁跨会话提权（Dart 版安全上下文随连接派生同源，2026-10-17 P0-B 教训）。
+     * 查无会话 = 空集（调用即非法会话，回落公共豁免语义）。
+     */
+    fun sessionGrantsFor(sessionId: String): MutableSet<String> =
+        sessions[sessionId]?.grants ?: java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** 启动（阻塞 accept 跑独立线程；端口占用/IO 异常 DEGRADE 留痕返 false）。 */
     fun start(port: Int, token: String?): Boolean {
@@ -59,7 +109,33 @@ class GatewayServer(
             acceptThread = Thread {
                 while (runningFlag.get()) {
                     try {
-                        ss.accept().use { conn -> handleConnection(conn, token) }
+                        // ④（2026-12-21 E2E 实证修复）：accept 线程此前串行处理连接——
+                        // tools/call 同步执行（可能挂 Binder/云端调用）期间后续连接全部
+                        // 排队，一次卡死即整网关僵死（LISTEN 存活、ping 超时、CLOSE_WAIT
+                        // 堆积）。改每连接一线程：accept 循环只 accept，并发由
+                        // handlerSlots 封顶（超限即时 503）。
+                        val conn = ss.accept()
+                        if (!handlerSlots.tryAcquire()) {
+                            runCatching {
+                                conn.getOutputStream().write(
+                                    "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(),
+                                )
+                            }
+                            runCatching { conn.close() }
+                            continue
+                        }
+                        Thread {
+                            try {
+                                handleConnection(conn, token)
+                            } catch (e: Exception) {
+                                if (runningFlag.get()) {
+                                    System.err.println("[DEGRADE] gateway: 连接处理失败: $e")
+                                }
+                            } finally {
+                                handlerSlots.release()
+                                runCatching { conn.close() }
+                            }
+                        }.apply { isDaemon = true; name = "gateway-conn" }.start()
                     } catch (e: Exception) {
                         if (runningFlag.get()) {
                             System.err.println("[DEGRADE] gateway: 连接处理失败: $e")
@@ -80,6 +156,7 @@ class GatewayServer(
         runCatching { serverSocket?.close() }
         serverSocket = null
         sharedSessionGrants.clear() // C7：网关会话终 = 豁免终（不跨 stop 存活）
+        sessions.clear() // ②③：连接级私有绑定随会话终——与 Dart 版 stop 清会话表同语义
     }
 
     /** 单连接处理：HTTP/1.1 极简面（单请求单响应，Connection: close）。 */
@@ -120,48 +197,129 @@ class GatewayServer(
             String(buf, 0, read, Charsets.UTF_8)
         } else ""
 
-        val (status, payload) = dispatch(requestLine, headers, body, token)
+        val resp = dispatch(requestLine, headers, body, token)
         val out = conn.getOutputStream()
-        val bytes = payload.toByteArray(Charsets.UTF_8)
-        out.write("HTTP/1.1 $status\r\n".toByteArray())
+        val bytes = resp.payload.toByteArray(Charsets.UTF_8)
+        out.write("HTTP/1.1 ${resp.status}\r\n".toByteArray())
         out.write("Content-Type: application/json\r\n".toByteArray())
-        if (status.startsWith("401")) out.write("WWW-Authenticate: Bearer realm=goodhub-gateway\r\n".toByteArray())
+        if (resp.status.startsWith("401")) out.write("WWW-Authenticate: Bearer realm=goodhub-gateway\r\n".toByteArray())
+        // ②：initialize 会话下发——标准 MCP 客户端后续请求须回带（Dart 版同语义）。
+        resp.sessionId?.let { out.write("Mcp-Session-Id: $it\r\n".toByteArray()) }
         out.write("Content-Length: ${bytes.size}\r\n".toByteArray())
         out.write("Connection: close\r\n\r\n".toByteArray())
         out.write(bytes)
         out.flush()
     }
 
-    /** JSON-RPC 分派（鉴权前置；方法面 = tools/call + tools/list + ping）。 */
+    /** 分派结果：HTTP 状态 + JSON-RPC 体 + 会话 id（仅 initialize 下发非 null）。 */
+    private class DispatchResult(val status: String, val payload: String, val sessionId: String? = null)
+
+    /** JSON-RPC 分派（鉴权前置；方法面 = initialize + tools/call + tools/list + ping）。 */
     private fun dispatch(
         requestLine: String,
         headers: Map<String, String>,
         body: String,
         token: String?,
-    ): Pair<String, String> {
+    ): DispatchResult {
         // Bearer 鉴权（无 token 启动 = 免鉴权显式逃生口）。
         if (!token.isNullOrBlank()) {
             val auth = headers["authorization"] ?: ""
             if (auth != "Bearer $token") {
-                return "401 Unauthorized" to rpcError(null, -32001, "鉴权失败（Bearer token 不匹配）")
+                return DispatchResult("401 Unauthorized", rpcError(null, -32001, "鉴权失败（Bearer token 不匹配）"))
             }
         }
         val rpc = runCatching { gson.fromJson(body, JsonObject::class.java) }.getOrNull()
-            ?: return "400 Bad Request" to rpcError(null, -32700, "JSON 解析失败")
+            ?: return DispatchResult("400 Bad Request", rpcError(null, -32700, "JSON 解析失败"))
         val id = rpc.get("id")
-        val method = rpc.get("method")?.asString ?: return "400 Bad Request" to rpcError(id, -32600, "缺 method")
+        val method = rpc.get("method")?.asString ?: return DispatchResult("400 Bad Request", rpcError(id, -32600, "缺 method"))
+
+        // ②：initialize 是唯一建会话入口（其余方法可选带会话头——兼容既有单帧客户端）。
+        if (method == "initialize") {
+            val sid = newSessionId()
+            sessions[sid] = GatewaySession(sid)
+            pruneSessions()
+            return DispatchResult(
+                "200 OK",
+                rpcResult(id, initializePayload(rpc.get("params")?.asJsonObject)),
+                sessionId = sid,
+            )
+        }
+
+        // 会话解析：带 Mcp-Session-Id 且命中会话表 = 该会话上下文生效；
+        // 未带或未知 = 无会话（纯公共面语义，不破坏既有单帧调用）。
+        val session = headers["mcp-session-id"]?.takeIf { it.isNotEmpty() }?.let { sessions[it] }
+        session?.lastActivity = System.currentTimeMillis()
 
         return when (method) {
-            "ping" -> "200 OK" to rpcResult(id, gson.toJsonTree(mapOf("pong" to true)).toString())
-            "tools/list" -> "200 OK" to rpcResult(id, gson.toJson(toolsListPayload()))
-            "tools/call" -> handleToolsCall(id, rpc.get("params")?.asJsonObject)
-            else -> "200 OK" to rpcError(id, -32601, "未知方法: $method")
+            // 规范握手第二步（client→server 通知）：无 result 体，202 语义以 200 空 result 承载。
+            "notifications/initialized" -> DispatchResult("200 OK", rpcResult(id, "{}"))
+            "ping" -> DispatchResult("200 OK", rpcResult(id, gson.toJsonTree(mapOf("pong" to true)).toString()))
+            "tools/list" -> DispatchResult("200 OK", rpcResult(id, gson.toJson(toolsListPayload(session))))
+            "tools/call" -> handleToolsCall(id, rpc.get("params")?.asJsonObject, session)
+            else -> DispatchResult("200 OK", rpcError(id, -32601, "未知方法: $method"))
         }
     }
 
-    /** tools/list 投影（海关 F1.9：PC 投影只回 shared；未接线 = 恒空诚实降级）。 */
-    private fun toolsListPayload(): Map<String, List<Map<String, Any?>>> {
-        val schemas = toolsProvider?.invoke() ?: emptyList()
+    /**
+     * 会话 id 生成（②）：时间戳 + 安全随机段——免鉴权模式下纯计数可被局域网
+     * 枚举猜测（Dart 版 A12 同口径，成本极低）。时间戳保留供排障可读。
+     */
+    private fun newSessionId(): String {
+        val rand = Integer.toUnsignedString(sidRandom.nextInt(), 16).padStart(8, '0')
+        return "gw-${System.currentTimeMillis()}-$rand"
+    }
+
+    private companion object {
+        val sidRandom = java.security.SecureRandom()
+
+        /** 会话表上限（②）：LRU 防泄漏——超限按最后活跃时间淘汰最旧会话。 */
+        const val MAX_SESSIONS = 256
+
+        /** 会话闲置回收阈值（②，Dart 版 idleTimeout 同值）：10 分钟无活动即回收。 */
+        const val SESSION_IDLE_TIMEOUT_MS = 10 * 60 * 1000L
+    }
+
+    /**
+     * 会话表卫生（②）：闲置回收 + 超限 LRU 淘汰。每次建会话后调用，
+     * 免无界增长（长连 PC 客户端会反复 initialize）。
+     */
+    private fun pruneSessions() {
+        val now = System.currentTimeMillis()
+        val it = sessions.entries.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            if (now - e.value.lastActivity > SESSION_IDLE_TIMEOUT_MS) it.remove()
+        }
+        while (sessions.size > MAX_SESSIONS) {
+            val oldest = sessions.entries.minByOrNull { e -> e.value.lastActivity } ?: break
+            sessions.remove(oldest.key)
+        }
+    }
+
+    /**
+     * initialize 应答（② conformance 适配批）：协议版本原样回显请求值（缺省 =
+     * [goodhub.core.mcp.MCP_PROTOCOL_VERSION]）+ capabilities.tools + serverInfo。
+     * 网关是聚合 Server（tools 能力恒在场；prompts/resources 未对外承载 = 不声明，
+     * 标准客户端按 capabilities 裁剪，缺省即降级——与 ServerCapabilities.parse 容错口径一致）。
+     */
+    private fun initializePayload(params: JsonObject?): String {
+        val requested = params?.get("protocolVersion")?.takeIf {
+            it.isJsonPrimitive && it.asJsonPrimitive.isString
+        }?.asString
+        val info = serverInfo ?: mapOf("name" to "goodhub-gateway", "version" to "unknown")
+        return gson.toJson(
+            mapOf(
+                "protocolVersion" to (requested ?: goodhub.core.mcp.MCP_PROTOCOL_VERSION),
+                "capabilities" to mapOf("tools" to mapOf("listChanged" to false)),
+                "serverInfo" to info,
+            ),
+        )
+    }
+
+    /** tools/list 投影（海关 F1.9：PC 投影只回 shared；未接线 = 恒空诚实降级）。
+     *  ②③：会话在场走会话级投影位（连接级私有绑定使私有域进面）。 */
+    private fun toolsListPayload(session: GatewaySession?): Map<String, List<Map<String, Any?>>> {
+        val schemas = sessionToolsProvider?.invoke(session?.id ?: "") ?: toolsProvider?.invoke() ?: emptyList()
         val tools = schemas.map { s ->
             val schema: Any = s.parametersSchema?.let {
                 runCatching { JsonParser.parseString(it) }.getOrNull() ?: JsonObject()
@@ -171,18 +329,26 @@ class GatewayServer(
         return mapOf("tools" to tools)
     }
 
-    /** tools/call：Guarded 链执行 → PII 出站遮蔽 → ops 审计 → JSON-RPC 结果。 */
-    private fun handleToolsCall(id: com.google.gson.JsonElement?, params: JsonObject?): Pair<String, String> {
+    /** tools/call：Guarded 链执行 → PII 出站遮蔽 → ops 审计 → JSON-RPC 结果。
+     *  ②③：会话在场走会话级执行器（连接级私有绑定持久——占槽跨请求生效）。 */
+    private fun handleToolsCall(id: com.google.gson.JsonElement?, params: JsonObject?, session: GatewaySession?): DispatchResult {
         val name = params?.get("name")?.asString
-            ?: return "400 Bad Request" to rpcError(id, -32602, "缺 tools/call name")
+            ?: return DispatchResult("400 Bad Request", rpcError(id, -32602, "缺 tools/call name"))
         val arguments = params.get("arguments")
         val argsJson = arguments?.toString() ?: "{}"
 
         val started = System.currentTimeMillis()
         // 每请求消费执行器提供位（插件挂载批：快照换代即下轮生效；null = 固定链）。
-        val activeExecutor = executorProvider?.invoke() ?: executor
+        // ②③：会话在场优先会话级执行器——该会话的私有绑定 + 豁免集随会话持久。
+        val activeExecutor = session?.let { sessionExecutorProvider?.invoke(it.id) }
+            ?: executorProvider?.invoke() ?: executor
         val result = runCatching { activeExecutor.execute(goodhub.core.tool.AssembledToolCall(id = name, name = name, argumentsJson = argsJson)) }
         val elapsed = System.currentTimeMillis() - started
+
+        // ③：use_server 占槽写回会话（连接级私有绑定，不改宿主槽位）。
+        if (name == goodhub.core.tool.DiscoveryExecutor.USE_SERVER && result.getOrNull()?.isError == false && session != null) {
+            session.activePrivateServerId = parseUseServerTarget(argsJson)
+        }
 
         return result.fold(
             onSuccess = { r ->
@@ -198,13 +364,29 @@ class GatewayServer(
                         "isError" to r.isError,
                     ),
                 )
-                "200 OK" to rpcResult(id, payload)
+                DispatchResult("200 OK", rpcResult(id, payload))
             },
             onFailure = { e ->
                 audit(name, false, e.message)
-                "200 OK" to rpcError(id, -32000, "工具执行异常: ${e.message}")
+                DispatchResult("200 OK", rpcError(id, -32000, "工具执行异常: ${e.message}"))
             },
         )
+    }
+
+    /**
+     * use_server 目标解析（③）：server_id → 会话绑定目标。语义与
+     * ChatRunExecutorFactory.parseUseServerTarget 同源（"all" → 显式公共
+     * null；缺 server_id → 兜底显式公共 ""；其余 = 占槽 id）——网关在
+     * mcpbridge 模块，跨模块引 internal 不可见，故同语义内联（单源注释互指）。
+     */
+    private fun parseUseServerTarget(argumentsJson: String): String? {
+        val args = runCatching { gson.fromJson(argumentsJson, JsonObject::class.java) }.getOrNull() ?: return ""
+        val v = args.get("server_id")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        return when {
+            v == goodhub.core.tool.DiscoveryExecutor.USE_SERVER_ALL -> null // 清空槽位 = 显式公共
+            v == null -> "" // 缺 server_id：兜底显式公共
+            else -> v
+        }
     }
 
     private fun rpcResult(id: com.google.gson.JsonElement?, result: String): String =
@@ -218,4 +400,22 @@ class GatewayServer(
                 "error" to mapOf("code" to code, "message" to message),
             ),
         )
+}
+
+/**
+ * 入站会话条目（sid → 连接级上下文；② conformance 适配批）。
+ *
+ * - [activePrivateServerId]：连接级私有绑定（`use_server` 占槽写回）。
+ *   null = 未绑定（纯公共面）；`""` = 显式公共；id = 该私有域已占槽。
+ * - [grants]：本会话工具豁免集（「记住该工具」跨请求持久，per-session 隔离——
+ *   与 Dart 版安全上下文随连接派生同源，禁跨会话提权）。
+ */
+private class GatewaySession(val id: String) {
+    @Volatile
+    var activePrivateServerId: String? = null
+
+    @Volatile
+    var lastActivity: Long = System.currentTimeMillis()
+
+    val grants: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 }

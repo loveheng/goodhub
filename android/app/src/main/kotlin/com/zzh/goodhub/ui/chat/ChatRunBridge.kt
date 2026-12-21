@@ -142,6 +142,7 @@ class ChatRunBridge(
         svc.persistIfAny(trackJson, draft)
         svc.resetSession()
         _currentId = null
+        recentTurns.clear() // ①：跨会话防串味
     }
 
     override suspend fun loadSession(
@@ -151,6 +152,7 @@ class ChatRunBridge(
     ): SessionRestoreUi? {
         val svc = sessionService ?: return null
         svc.persistIfAny(trackJson, draft)
+        recentTurns.clear() // ①：载入切会话即清（跨会话防串味；历史回放随会话快照批接线）
         val snap = svc.loadSnapshot(id) ?: return null
         svc.adoptSnapshot(snap)
         _currentId = svc.currentId
@@ -228,6 +230,19 @@ class ChatRunBridge(
         return true
     }
 
+    /** ① 跨轮历史（进程内会话续接面）：最近数轮 user/assistant 文本，预算收敛
+     *  （各 500 字、总量 8 条）。新会话/载入会话即清空——载入不回放历史为已知
+     *  限制（防跨会话串味，回放随会话快照批再接线）。 */
+    private val recentTurns = ArrayDeque<Pair<String, String>>()
+
+    private fun pushTurn(role: String, text: String) {
+        recentTurns.addLast(role to text.take(500))
+        while (recentTurns.size > 8) recentTurns.removeFirst()
+    }
+
+    private fun renderHistory(): String =
+        recentTurns.joinToString("\n\n") { (role, text) -> "[$role] $text" }
+
     override fun send(prompt: String, sink: ChatStatusController) {
         val exec = executor ?: return
         scope.launch {
@@ -254,6 +269,7 @@ class ChatRunBridge(
                     conversationId = _currentId ?: "",
                     transcriptText = prompt,
                     transcriptRounds = 0,
+                    recentHistory = renderHistory(),
                     baseSystemPrompt = systemPrompt,
                     onCapsule = { key, value, action, scope, _ ->
                         sink.addEntry(
@@ -286,6 +302,8 @@ class ChatRunBridge(
                     sink.addEntry(TrackNote(it, danger = true, category = TrackNoticeCategory.fact))
                 }
             }
+            // ①：本轮用户消息入跨轮历史（在 plan 组装之后——renderHistory 不含本轮）。
+            pushTurn("user", prompt)
             // 发送边界消毒（§9.3 防注入：用户输入 `<` 全量转义）。
             val sanitized = WorkspaceStreamFilter.escapeUserTag(prompt)
             // 云路 HTTP 为阻塞语义：NetworkOnMainThreadException（真机 FATAL 实证）
@@ -313,6 +331,10 @@ class ChatRunBridge(
                 runKeepAlive?.invoke(false)
             }
             events.forEach { apply(it, sink, workspaceFilter) }
+            // ①：本轮最终回复入跨轮历史（下一轮 plan 注入；失败轮空 events 不记）。
+            (events.lastOrNull { it is LoopFinished } as? LoopFinished)?.let { fin ->
+                if (fin.text.isNotBlank()) pushTurn("assistant", fin.text)
+            }
             // Run 收尾：endRun 内建刷盘（≤40ms 缓冲残余立即落地）。
             sink.endRun()
             sink.setPill(

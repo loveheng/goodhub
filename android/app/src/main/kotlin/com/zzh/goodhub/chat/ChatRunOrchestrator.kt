@@ -90,6 +90,7 @@ class ChatRunOrchestratorKt(
         conversationId: String,
         transcriptText: String,
         transcriptRounds: Int,
+        recentHistory: String = "",
         baseSystemPrompt: String,
         onCapsule: (key: String, value: String, action: String, scope: String, undo: () -> Unit) -> Unit,
         onWriteFailure: ((key: String, scope: String) -> Unit)? = null,
@@ -128,6 +129,16 @@ class ChatRunOrchestratorKt(
         val contextFooter = memGovernor.renderFooter()
         val mountedSection = mountedServicesSection(router, emptyMap())
 
+        // ①（2026-12-21 E2E 实证）：AgentLoop 每轮只吃单条 userPrompt——跨轮续做
+        //（如 use_server 占槽后请用户「继续」）时下一轮模型看不到前文，续做结构性
+        // 不可达。注入最近数轮对话（桥面预算收敛）+ 会话状态行。
+        val historySection = recentHistory.takeIf { it.isNotEmpty() }
+            ?.let { "## 会话近期上下文（仅供续接参考；本轮用户消息见对话末尾）\n$it" } ?: ""
+        val sessionStateSection = buildString {
+            append("## 会话状态\n")
+            append("- 私有槽位：").append(router.effectiveSlot ?: "未占用").append("\n")
+            append("- 已挂载服务：").append(router.serverIds.joinToString("、").ifEmpty { "无" })
+        }
         return ChatRunPlan(
             workspaceFilter = workspaceFilter,
             // P1-3b（§8.1 断点 A）：静态角色前缀 + plan 约定段 + workspace 提取指令
@@ -135,7 +146,10 @@ class ChatRunOrchestratorKt(
             // 以静态直拼对位——skills 覆写面随 P5 收口批接线。
             systemPrompt = baseSystemPrompt +
                 ChatRunOrchestratorKt.planConventionSection(armed = planState.armed) +
-                WorkspaceStreamFilter.PROMPT_INSTRUCTIONS,
+                WorkspaceStreamFilter.PROMPT_INSTRUCTIONS +
+                listOf(historySection, sessionStateSection)
+                    .filter { it.isNotEmpty() }
+                    .joinToString(separator = "\n\n", prefix = "\n\n"),
             memSection = memSection,
             contextFooter = contextFooter.ifEmpty { null },
             // P3-2（D-H/§9.1）：已让位私有域的历史调用发送边界合成桩脱敏——
