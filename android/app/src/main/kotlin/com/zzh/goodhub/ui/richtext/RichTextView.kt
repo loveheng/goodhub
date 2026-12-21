@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -83,7 +84,7 @@ private fun HeadingRender(b: HeadingBlock) {
         else -> 14.5
     }
     Text(
-        text = inlineSpans(b.inline, t),
+        text = rememberInlineSpans(b.inline, t),
         modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
         style = TextStyle(fontSize = size.sp, fontWeight = FontWeight.SemiBold),
     )
@@ -92,7 +93,7 @@ private fun HeadingRender(b: HeadingBlock) {
 @Composable
 private fun ParagraphRender(b: ParagraphBlock) {
     Text(
-        text = inlineSpans(b.inline, LocalConsoleTokens.current),
+        text = rememberInlineSpans(b.inline, LocalConsoleTokens.current),
         modifier = Modifier.padding(vertical = 3.dp),
         style = TextStyle(
             fontSize = Fsz.reading,
@@ -260,7 +261,7 @@ private fun ListItemRender(item: ListItem, marker: String) {
                 style = TextStyle(fontSize = Fsz.listPrimary),
             )
             Text(
-                text = inlineSpans(first, LocalConsoleTokens.current),
+                text = rememberInlineSpans(first, LocalConsoleTokens.current),
                 modifier = Modifier.weight(1f),
                 style = TextStyle(
                     fontSize = Fsz.reading,
@@ -271,7 +272,7 @@ private fun ListItemRender(item: ListItem, marker: String) {
         // 续行（≥2 空格缩进归属同项）：与首行同列缩进呈现。
         for (cont in item.lines.drop(1)) {
             Text(
-                text = inlineSpans(cont, LocalConsoleTokens.current),
+                text = rememberInlineSpans(cont, LocalConsoleTokens.current),
                 modifier = Modifier
                     .padding(start = if (item.done != null) 22.dp else 18.dp)
                     .fillMaxWidth(),
@@ -280,6 +281,13 @@ private fun ListItemRender(item: ListItem, marker: String) {
         }
     }
 }
+
+/** 行内模型记忆化（2026-12-20 滑动手感优化 B）：inlineSpans 为裸函数（每块每
+ *  次重组重建 AnnotatedString）——remember(nodes, tokens) 锚定后同块重组/离组
+ *  复归零构建直取缓存。 */
+@Composable
+private fun rememberInlineSpans(nodes: List<InlineNode>, t: goodhub.core.tokens.ConsoleTokens): AnnotatedString =
+    remember(nodes, t) { inlineSpans(nodes, t) }
 
 /** 行内节点 → AnnotatedString（样式 span 逐字对位 Dart 侧 _inline 口径）。 */
 private fun inlineSpans(nodes: List<InlineNode>, t: goodhub.core.tokens.ConsoleTokens): AnnotatedString =

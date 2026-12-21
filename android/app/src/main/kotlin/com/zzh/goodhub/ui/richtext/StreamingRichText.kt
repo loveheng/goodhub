@@ -69,16 +69,30 @@ class StreamingBlockCache(private val parser: (String) -> List<RichBlock> = Rich
     }
 }
 
+/** 跨离组解析缓存注册表（2026-12-20 滑动优化）：LazyColumn 条目离组 dispose 会摧毁
+ *  per-composition 的 StreamingBlockCache——回滚到长回复即全文重解析（Rust 核心 +
+ *  Kotlin 逐行 regex 预处理，主线程尖峰）。cacheKey 非空时缓存挂本表跨离组存活，
+ *  回滚只重解析有界尾部。WeakHashMap 随 key（轨道条目）生命周期自动回收；访问恒在
+ *  主线程（组合线程约束），无需加锁。 */
+private val streamCacheRegistry = java.util.WeakHashMap<Any, StreamingBlockCache>()
+
 /**
  * 流式富文本渲染（P1，stream-perf §4；对位 Dart 侧 StreamingRichText widget 壳）：
  * - 稳定前缀缓存渲染——稳定长度不变时跨重组复用同一渲染（Compose 侧经
  *   remember(stableLength) 失效：前缀未增长即直接复用列，不重走块渲染）；
  * - 尾块每次重组重建（范围 = 当前流式块，代价有界）；
  * - 主题切换无需失效缓存：块渲染经 LocalConsoleTokens 读 token，重组自刷新。
+ *
+ * [cacheKey] 非空 = 解析缓存挂 [streamCacheRegistry] 跨离组存活（聊天轨传条目身份，
+ * 回滚长回复零全量重解析）；缺省 null = per-composition 缓存（既有语义不变）。
  */
 @Composable
-fun StreamingRichText(text: String) {
-    val cache = remember { StreamingBlockCache() }
+fun StreamingRichText(text: String, cacheKey: Any? = null) {
+    val cache = if (cacheKey != null) {
+        streamCacheRegistry.getOrPut(cacheKey) { StreamingBlockCache() }
+    } else {
+        remember { StreamingBlockCache() }
+    }
     var stableRender: (@Composable () -> Unit)? by remember { mutableStateOf(null) }
     var renderedAtLen by remember { mutableStateOf(-1) }
 

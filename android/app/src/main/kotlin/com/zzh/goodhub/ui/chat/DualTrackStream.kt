@@ -128,7 +128,9 @@ private fun TrackTextEntry(entry: TrackText, showSourceLabel: Boolean = true) {
             )
             Spacer(Modifier.height(6.dp))
         }
-        StreamingRichText(entry.text)
+        // cacheKey=entry 身份：解析缓存跨离组存活——回滚长回复不再全文重解析
+        // （2026-12-20 滑动优化；TrackText 普通类引用身份即缓存键）
+        StreamingRichText(entry.text, cacheKey = entry)
     }
 }
 
@@ -403,9 +405,18 @@ fun DualTrackStream(
     ) {
         @Suppress("UNUSED_EXPRESSION") structuralTick
         val rows = buildRows(entries)
-        // ① 同源回复标签去重（2026-12-17 拍板）：连续正文气泡只在首条显示
-        // "GoodHub" 来源标签，后续条目省略——降视觉噪音不丢语义（同轨延续）。
-        items(rows.size) { i ->
+        // 稳定 key（2026-12-20 滑动优化）：条目/通告组身份锚定——结构变化（通告折叠
+        // 边界移动/完成行插入/标签去重翻转）时未变项不再按位置重绑重组。RenderRow
+        // 包装每次 buildRows 新建，故 key 锚其内稳定引用：Entry/Done 锚条目对象、
+        // Notes 锚组首通告+组大小（TrackNote 引用随 entries 稳定）。identityHashCode
+        // 对同时存活对象 practically unique（ART 地址派生）；前缀防跨形态撞 key。
+        items(rows.size, key = { i ->
+            when (val r = rows[i]) {
+                is RenderRow.Entry -> "e" + System.identityHashCode(r.entry)
+                is RenderRow.Notes -> "n" + System.identityHashCode(r.notes.firstOrNull()) + ":" + r.notes.size
+                is RenderRow.Done -> "d" + System.identityHashCode(r.note)
+            }
+        }) { i ->
             val row = rows[i]
             when (row) {
                 is RenderRow.Notes -> RunSummaryRow(row.notes)
