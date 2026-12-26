@@ -1,11 +1,13 @@
 ---
 status: active
-updated: 2026-11-21
+updated: 2026-12-26
 ---
 
 # goodhub · 功能落点索引（数据）
 
 > goodhub 索引数据：代码落点 / 文档落点 / 架构债三表。改前定位查本表；登记纪律与维护协议见 `.agents/skills/goodhub-index/SKILL.md`。
+
+> **原生迁移对账（2026-12-26）**：Dart 已在 native-migration P5 物理删除（锚 tag `pre-p5-dart-archive`），仓库为纯 Kotlin 工程（`android/app` + `android/core`）。代码落点表中 `lib/**`、`test/**` 路径一律视为**语义索引**（功能归属 + 拍板记录有效），物理落点按「Kotlin 镜像件」解析：`lib/mcp/` → `android/core/.../mcp` + `android/app/.../mcpbridge`；`lib/coordinator/` → `android/app/.../mcpbridge` + `chat`；`lib/ui/**` → `android/app/.../ui`；`lib/llm/` + `lib/gateway/` → `android/app/...`（engine / mcpbridge / GatewayServer）同语义件。未逐行换锚前，改码以 Kotlin 现状实证为准（读码纪律第③步），勿按 Dart 路径定位。
 
 > 本文件是 goodhub 索引**数据**（代码落点 / 文档落点 / 架构债三表）——工程事实住 docs/project/，skill 只放规约。登记纪律与维护协议见 `.agents/skills/goodhub-index/SKILL.md`，表格式机制见全局 `project-index` skill。表随实现增量登记——禁止一次性铺满；**只放「功能 + 落点 + 核心类 + 指针」，施工过程 / 日期叙事 / 即时行数一律不入表**（纪律见 skill）。
 

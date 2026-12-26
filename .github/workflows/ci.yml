@@ -1,9 +1,10 @@
-# goodhub CI（债 #13 / P0-C「CI 虚设」收口）：pre-commit 门禁只跑秒级 arch-guard，
-# 从不跑 flutter test——本 workflow 是全量门禁的远端兜底：
-#   1. flutter analyze        → 0 issue 交付线（goodhub-workflow skill 口径）
-#   2. flutter test 全量      → pre-commit 10s 预算装不下的部分
-#   3. arch-deps 依赖护栏     → test/architecture/ 全套 + 扫描器金丝雀（ARCH_GATE_FULL 同口径）
-# Flutter 版本与本地开发基线对齐（3.47.5 stable），升级时同步改这里。
+# goodhub CI（native-migration 后 Kotlin 形态，2026-12-26 重写；旧 flutter 门禁随 P5 Dart
+# 物理删除退役——flutter analyze/test 步骤对已删 lib/、test/ 目录必红，见盘点报告 P0-3）：
+#   1. gradle 单测全量（:app JVM 单测 + :core 纯 JVM 单测）——pre-commit 10s 预算装不下的部分
+#   2. arch-guard-kotlin（K1 纯 JVM 纯净面 / K2 禁 GlobalScope / K3 禁硬编码模型名）——
+#      本地只挂 pre-commit，此步拉进 CI 堵盲区（沿旧 arch-guard shell mirror 同理）
+#   3. Android Lint（:app:lintDebug）——原 flutter analyze 交付线的对位物
+# Android SDK 用 runner 预装版；JDK 17 对齐 app 构建链（compileOptions VERSION_17）。
 name: ci
 
 on:
@@ -18,26 +19,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: subosito/flutter-action@v2
+      - uses: actions/setup-java@v4
         with:
-          flutter-version: 3.47.5
-          channel: stable
-          cache: true
+          distribution: temurin
+          java-version: '17'
 
-      - name: pub get
-        run: flutter pub get
+      - uses: gradle/actions/setup-gradle@v4
 
-      - name: analyze
-        run: flutter analyze
+      # 单测全量（:app 82 文件 + :core 30 文件；:core 为纯 JVM kotlin 模块，任务名 = test）
+      - name: unit tests (app + core)
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest :core:test :core:tokens:test --continue
 
-      # 秒级 shell 护栏（R1~R9）：与 test/architecture/ 的 flutter-test 镜像互为
-      # 兜底——镜像进 CI 全量，shell 版只在 pre-commit 跑，两者漂移时 CI 不报；
-      # 本步把 shell 版也拉进 CI（~1s），堵住该盲区（2026-10-23）。
-      - name: arch-guard (shell mirror)
-        run: ./scripts/agent-tools/arch-guard.sh
+      # Kotlin 架构护栏（秒级）：K1 纯 JVM 纯净面 / K2 禁 GlobalScope / K3 禁硬编码模型名
+      - name: arch-guard-kotlin
+        run: ./scripts/agent-tools/arch-guard-kotlin.sh
 
-      - name: test (full suite)
-        run: flutter test --timeout 180s
-
-      - name: arch-deps (dependency guard)
-        run: ./scripts/agent-tools/arch-deps.sh
+      # Android Lint：原 flutter analyze 的对位交付线（静态问题卡在 CI 而非真机）
+      - name: android lint
+        working-directory: android
+        run: ./gradlew :app:lintDebug
