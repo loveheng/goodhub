@@ -254,11 +254,18 @@ class LocalPluginFace(
     }
 
     companion object {
-        /** annotations 浅映射（布尔/数值/字符串原样；网关 classify 裁决源形状）。 */
+        /** annotations 浅映射（布尔/数值/字符串原样；字符串数组原样透传（如 readOnlyActions
+         *  子动作清单——PermissionGateway refineByAction 消费）；网关 classify 裁决源形状）。 */
         fun flatAnnotationMap(el: JsonElement?): Map<String, Any?>? {
             if (el == null || !el.isJsonObject) return null
             val out = linkedMapOf<String, Any?>()
             for ((k, v) in el.asJsonObject.entrySet()) {
+                if (v.isJsonArray) {
+                    out[k] = v.asJsonArray.mapNotNull { e ->
+                        if (e.isJsonPrimitive && e.asJsonPrimitive.isString) e.asString else null
+                    }
+                    continue
+                }
                 if (!v.isJsonPrimitive) continue
                 val p = v.asJsonPrimitive
                 out[k] = when {

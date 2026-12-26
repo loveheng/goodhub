@@ -134,8 +134,38 @@ class PermissionGateway(
         return level
     }
 
+    /**
+     * 子动作级精判（GoodHub 私有扩展 `annotations.readOnlyActions`）：混合分类
+     * （destructiveHint=true 因含 W 档子动作）中，R 档子动作凭插件显式清单免
+     * L2 确认卡——清单是插件对自己动作只读性的权威声明；action 不在清单内，
+     * 一律维持原裁决不降级（default-deny）。
+     *
+     * 坏形调用直通（拍板 2026-12-21）：args 可解析但**缺 action 键**时同样放行
+     * 直达插件——插件派发层对缺 action 恒拒（MISSING_ACTION + 枚举清单，无任何
+     * 执行），模型据此快速自纠；清单缺席 / args 不可解析 / action 在清单外，
+     * 维持原裁决不降级。
+     */
+    private fun refineByAction(
+        level: GatewayLevel,
+        call: AssembledToolCall,
+        annotations: Map<String, Any?>?,
+    ): GatewayLevel {
+        if (level != GatewayLevel.L2_WRITE) return level
+        val readOnly = annotations?.get("readOnlyActions") as? List<*> ?: return level
+        val args = runCatching {
+            com.google.gson.JsonParser.parseString(call.argumentsJson).asJsonObject
+        }.getOrNull() ?: return level
+        val action = args.get("action")?.takeIf { it.isJsonPrimitive }?.asString ?: run {
+            // 坏形调用（缺 action）：插件侧恒拒不执行，直通换错误反馈提速自纠
+            onNotice?.invoke(ToolNotice(toolName = call.name, viaSessionGrant = false))
+            return GatewayLevel.L1_READ_ONLY
+        }
+        return if (action in readOnly) GatewayLevel.L1_READ_ONLY else level
+    }
+
     override fun execute(call: AssembledToolCall): ToolExecutionResult {
-        val level = effectiveLevel(call.name, annotationsCatalog[call.name])
+        val annotations = annotationsCatalog[call.name]
+        val level = refineByAction(effectiveLevel(call.name, annotations), call, annotations)
         if (level == GatewayLevel.L1_READ_ONLY) {
             onNotice?.invoke(ToolNotice(toolName = call.name, viaSessionGrant = false))
             return inner.execute(call)

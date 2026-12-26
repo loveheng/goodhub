@@ -11,4 +11,4 @@ last-merge: none
 - [挂载] docs/design/emulator-qa.md
 
 ## 断点
-- [断点] 下一步：SDK 0.6.1（广播回调表）+ goodhub ④③①② + AIDL 探针全部装机验证闭环；待用户裁决提交范围（goodhub/SDK 仓/shiguang 三仓改动）
+- [断点] 下一步：修①②③全链装机实证闭环（枚举反馈/readOnlyActions 免确认/坏形调用直通）；未提交改动：goodTools CategoryToolFace + goodhub PermissionGateway/LocalPluginFace/测试/devlog 待裁决提交；devlog 待归并 30+ 待 ::merge

@@ -35,8 +35,7 @@ class PermissionGatewayVectorTest {
     private fun call(name: String) = AssembledToolCall("id", name, "{}")
 
     @Test
-    fun classifyMatrix() {
-        val g = PermissionGateway(inner = ToolExecutor { ToolExecutionResult("x", false) })
+    fun classifyMatrix() {        val g = PermissionGateway(inner = ToolExecutor { ToolExecutionResult("x", false) })
         assertEquals(GatewayLevel.L2_WRITE, g.classify("t", mapOf("destructiveHint" to true)))
         assertEquals(GatewayLevel.L2_WRITE, g.classify("t", mapOf("readOnlyHint" to false)))
         assertEquals(GatewayLevel.L1_READ_ONLY, g.classify("t", mapOf("readOnlyHint" to true)))
@@ -50,6 +49,28 @@ class PermissionGatewayVectorTest {
         val r = gw.execute(call("t"))
         assertEquals("ran", r.content)
         assertEquals(1, seen.size) // L1 静默执行
+    }
+
+    @Test
+    fun readOnlyActionExemptionRefinesL2ByArgsAction() {
+        val annotations = mapOf<String, Any?>(
+            "destructiveHint" to true,
+            "readOnlyActions" to listOf("calendar_date_diff"),
+        )
+        // 清单内 R 档子动作 → L1 静默执行（免确认卡）
+        val (gw, seen) = gateway(mapOf("t" to annotations))
+        val r = gw.execute(AssembledToolCall("id1", "t", """{"action":"calendar_date_diff"}"""))
+        assertEquals("ran", r.content)
+        assertEquals(1, seen.size)
+        // 清单外子动作 → 维持 L2，无人值守 fail-closed
+        val r2 = gw.execute(AssembledToolCall("id2", "t", """{"action":"calendar_marker_add"}"""))
+        assertTrue(r2.content.contains("user_rejected"))
+        // 坏形调用（缺 action）→ 免卡直通插件错误反馈（MISSING_ACTION 提速自纠；插件侧恒拒不执行）
+        val r3 = gw.execute(AssembledToolCall("id3", "t", "{}"))
+        assertEquals("ran", r3.content)
+        // args 不可解析 → 不降级（fail-closed）
+        val r4 = gw.execute(AssembledToolCall("id4", "t", "not-json"))
+        assertTrue(r4.content.contains("user_rejected"))
     }
 
     @Test
