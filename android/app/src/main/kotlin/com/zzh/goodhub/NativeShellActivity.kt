@@ -21,6 +21,10 @@ import com.zzh.goodhub.mcpbridge.ByokProtocol
 import com.zzh.goodhub.mcpbridge.ByokStoreBridge
 import com.zzh.goodhub.mcpbridge.ModelRegistry
 import com.zzh.goodhub.mcpbridge.SecureKeyValue
+import com.zzh.goodhub.mcpbridge.buildHostByokStore
+import com.zzh.goodhub.mcpbridge.drainPluginAiTasks
+import com.zzh.goodhub.mcpbridge.hostByokEngineFace
+import com.zzh.goodhub.mcpbridge.hostSecureMirror
 import com.zzh.goodhub.ui.chat.ChatPage
 import com.zzh.goodhub.ui.chat.ChatUtilityPage
 import com.zzh.goodhub.ui.chat.ChatPageUiSource
@@ -240,7 +244,7 @@ class NativeShellActivity : ComponentActivity() {
             cloudEngine = object : goodhub.core.mcp.SamplingEngine {
                 override val name: String get() = "goodhub-cloud"
                 override fun sendText(messages: List<goodhub.core.mcp.ChatMessageData>, maxTokens: Int): List<String> {
-                    val face = byokEngineFace()
+                    val face = hostByokEngineFace(this@NativeShellActivity)
                         ?: throw goodhub.core.mcp.McpRpcException(
                             goodhub.core.ai.AiWire.FAILURE_RPC_CODE,
                             "宿主云端推理未装配（BYOK 未配置）",
@@ -254,7 +258,7 @@ class NativeShellActivity : ComponentActivity() {
             quota = goodhub.core.runtime.SupplyQuota(),
         )
         val samplingHandlerOf: (String) -> goodhub.core.mcp.SamplingRequestHandler? = { serverKey ->
-            val sampling = byokEngineFace()?.let {
+            val sampling = hostByokEngineFace(this@NativeShellActivity)?.let {
                 goodhub.core.mcp.samplingRequestHandler(
                     com.zzh.goodhub.mcpbridge.CloudSamplingEngineFace(it),
                     samplingQuota,
@@ -291,7 +295,11 @@ class NativeShellActivity : ComponentActivity() {
                 if (danger) System.err.println("[DEGRADE] plugin-mount: $msg")
                 else System.out.println("[plugin-mount] $msg")
             },
-            taskDrainHook = { _, face -> drainPluginAiTasks(face) },
+            taskDrainHook = { _, face ->
+                com.zzh.goodhub.mcpbridge.drainPluginAiTasks(face) {
+                    com.zzh.goodhub.mcpbridge.hostByokEngineFace(this@NativeShellActivity)
+                }
+            },
         )
         // 钉选默认私有服务读取（资源中心页同键单源；null = 未钉选走纯公共回退）。
         val localPluginsSource = com.zzh.goodhub.mcpbridge.LocalPluginsSourceBridge(
@@ -311,7 +319,7 @@ class NativeShellActivity : ComponentActivity() {
         // 钉选同键单源（default.private.server，与本地插件段共用）。
         val remoteStore = com.zzh.goodhub.mcpbridge.ServerEndpointStoreBridge(
             file = java.io.File(filesDir, "mcp_servers.json"),
-            secure = secureMirror(),
+            secure = hostSecureMirror(this@NativeShellActivity),
         )
         val remoteRuntime = com.zzh.goodhub.mcpbridge.RemoteServerRuntime(
             store = remoteStore,
@@ -551,7 +559,7 @@ class NativeShellActivity : ComponentActivity() {
                         // 历史策略 prefs 域 = onDevicePrefs（收敛批：llm.history_policy.model.*
                         // 键域端侧/云端共用一文件——与端侧段桥和运行面消费同源）。
                         byokSource = com.zzh.goodhub.ui.pages.ByokUiSourceBridge(
-                            buildByokStore(),
+                            buildHostByokStore(this@NativeShellActivity),
                             prefsReader = { key -> onDevicePrefs.getString(key, null) },
                             prefsWriter = { key, value ->
                                 onDevicePrefs.edit().putString(key, value).apply()
@@ -613,192 +621,11 @@ class NativeShellActivity : ComponentActivity() {
      * HybridEngineFace（探针→判定→冷装载→云腿/端腿分派）；BYOK profile 缺席且
      * .env 缺省缺 → null（页面降级提示，禁静默）。
      */
-    /** 远程端点令牌安全存储镜像（接线③：F1.12 密钥纪律——明文走安全面，JSON 只存 hasKey）。 */
-    private fun secureMirror(): com.zzh.goodhub.mcpbridge.SecureKeyValue =
-        object : com.zzh.goodhub.mcpbridge.SecureKeyValue {
-            private val sp =
-                getSharedPreferences("goodhub_secure", Context.MODE_PRIVATE)
-            override fun read(key: String): String? = sp.getString(key, null)
-            override fun write(key: String, value: String) {
-                sp.edit().putString(key, value).apply()
-            }
-            override fun delete(key: String) {
-                sp.edit().remove(key).apply()
-            }
-        }
-
     /**
      * 云路动态引擎面构造单源（反向 sampling 接线批提取，消第二副本）：每次 send
      * 读 preferred profile 动态构造 BYOK 引擎（保真A｜2 语义随迁）；BYOK profile
      * 缺席 → null（消费方降级，禁静默）。
      */
-    /**
-     * M1 认领消费排空（ai-app-split §3 Notify-then-Pull 的 Pull 面）：循环
-     * claim_ai_task → 按任务动作路由推理（llm_tags = 云端单发）→ apply_ai_result
-     * 回写，直到 idle/出错。云端未装配或动作不支持时按契约 apply note
-     * （failed 收尾），禁任务留 processing 僵尸。apply 失败即退出本轮（下轮
-     * 周期再试），防同任务死循环。
-     */
-    private fun drainPluginAiTasks(face: com.zzh.goodhub.mcpbridge.LocalPluginFace) {
-        while (true) {
-            val claimed = runCatching {
-                face.execute(goodhub.core.tool.AssembledToolCall("m1", "claim_ai_task", "{}"))
-            }.getOrElse { return }
-            if (claimed.isError) return
-            val payload = runCatching {
-                com.google.gson.JsonParser.parseString(claimed.content).asJsonObject
-            }.getOrNull() ?: return
-            val status = payload.get("status")?.takeIf { it.isJsonPrimitive }?.asString ?: return
-            if (status != "claimed") return // idle / not_found = 排空完成
-            val taskId = payload.get("task_id")?.asString ?: return
-            val itemId = payload.get("item_id")?.asString ?: return
-            val taskAction = payload.get("task_action")?.asString ?: return
-            val text = payload.get("text")?.asString ?: ""
-            // 动作类型归一（"template_apply:<id>" 类带后缀动作取冒号前主类型）
-            when (val actionKind = taskAction.substringBefore(":")) {
-                "llm_tags" -> {
-                    val engine = byokEngineFace()
-                    val tags: List<String>? = engine?.let { cloud ->
-                        runCatching {
-                            val texts = com.zzh.goodhub.mcpbridge.CloudSamplingEngineFace(cloud).sendText(
-                                listOf(
-                                    goodhub.core.mcp.SystemChatMessage("你是标签提取器。输出严格为 JSON 字符串数组。"),
-                                    goodhub.core.mcp.UserChatMessage(
-                                        "从以下条目内容提取 3~5 个贴合内容的中文短语标签，只返回一个 JSON 字符串数组，不要输出其他文字。\n\n正文：\n$text",
-                                    ),
-                                ),
-                                maxTokens = 256,
-                            )
-                            val raw = texts.joinToString("")
-                                .trim()
-                                .removePrefix("```json").removePrefix("```")
-                                .removeSuffix("```").trim()
-                            com.google.gson.JsonParser.parseString(raw).asJsonArray.map { it.asString }
-                        }.getOrNull()
-                    }
-                    if (tags.isNullOrEmpty()) {
-                        applyM1Result(face, taskId, itemId, note = "宿主云端推理未产出标签（云端未装配或解析失败）")
-                    } else {
-                        applyM1Result(face, taskId, itemId, tags = tags)
-                    }
-                }
-                "template_apply" -> {
-                    // 模板任务（ai-template.md §6）：claim 显式回 template_id + 正文 text；
-                    // 宿主 resources/read 取派生 skill → 云端按 skill 处理正文 → 回写模板三列
-                    //（apply_ai_result 契约：只写 template_id/template_output/template_output_anchor，原文不动）。
-                    val templateId = payload.get("template_id")?.takeIf { it.isJsonPrimitive }?.asString
-                    val engine = byokEngineFace()
-                    val output: String? = if (templateId.isNullOrBlank()) null else engine?.let { cloud ->
-                        runCatching {
-                            val skill = face.readResource("goodshare://templates/$templateId")
-                            if (skill.isBlank()) return@runCatching null
-                            val texts = com.zzh.goodhub.mcpbridge.CloudSamplingEngineFace(cloud).sendText(
-                                listOf(
-                                    goodhub.core.mcp.SystemChatMessage(
-                                        "你是内容生产助手。严格按照给定模板的要求处理内容，直接输出处理结果正文，" +
-                                            "不要输出解释、前言或代码块包裹。\n\n模板要求：\n$skill",
-                                    ),
-                                    goodhub.core.mcp.UserChatMessage(text),
-                                ),
-                                maxTokens = 2048,
-                            )
-                            texts.joinToString("")
-                                .trim()
-                                .removePrefix("```markdown").removePrefix("```")
-                                .removeSuffix("```").trim()
-                                .ifBlank { null }
-                        }.getOrNull()
-                    }
-                    if (output.isNullOrBlank()) {
-                        applyM1Result(face, taskId, itemId, note = "宿主云端推理未产出模板结果（云端未装配/模板读取失败/解析失败）")
-                    } else {
-                        applyM1Result(face, taskId, itemId, templateOutput = output, templateId = templateId)
-                    }
-                }
-                else -> applyM1Result(face, taskId, itemId, note = "宿主暂不支持任务动作: $taskAction")
-            }
-        }
-    }
-
-    /** M1 apply 回写（ai-app-split §3.4：summary_md / tags / template_output / note 至少一项）。 */
-    private fun applyM1Result(
-        face: com.zzh.goodhub.mcpbridge.LocalPluginFace,
-        taskId: String,
-        itemId: String,
-        tags: List<String>? = null,
-        note: String? = null,
-        templateOutput: String? = null,
-        templateId: String? = null,
-    ) {
-        val argsJson = com.google.gson.JsonObject().apply {
-            addProperty("task_id", taskId)
-            addProperty("id", itemId)
-            if (!tags.isNullOrEmpty()) {
-                add("tags", com.google.gson.JsonArray().apply { tags.forEach { add(it) } })
-            }
-            if (!templateOutput.isNullOrBlank()) addProperty("template_output", templateOutput)
-            if (!templateId.isNullOrBlank()) addProperty("template_id", templateId)
-            if (!note.isNullOrBlank()) addProperty("note", note)
-        }.toString()
-        val r = face.execute(goodhub.core.tool.AssembledToolCall("m1", "apply_ai_result", argsJson))
-        if (r.isError) {
-            System.err.println("[DEGRADE] m1 apply_ai_result failed: ${r.content.take(200)}")
-            throw IllegalStateException("apply_ai_result 回写失败") // 中断本轮排空，防同任务死循环
-        }
-    }
-
-    private fun byokEngineFace(): com.zzh.goodhub.mcpbridge.CloudLlmEngineFace? {
-        val byok = buildByokStore()
-        val profiles = byok.load()
-        val preferredId = byok.preferredProfileId() ?: profiles.firstOrNull()?.id
-        val profile = profiles.firstOrNull { it.id == preferredId } ?: return null
-        val key = byok.apiKey(profile.id)
-        if (key.isNullOrEmpty()) return null
-        val cloudProfile = ByokStoreBridge.ByokProfile(
-            id = profile.id, name = profile.name, protocol = profile.protocol,
-            baseUrl = profile.baseUrl, model = profile.model,
-        )
-        return object : com.zzh.goodhub.mcpbridge.CloudLlmEngineFace {
-            private fun current(): ByokCloudEngine {
-                val preferredId = byok.preferredProfileId()
-                val p = profiles.firstOrNull { it.id == preferredId } ?: cloudProfile
-                return ByokCloudEngine(p, byok.apiKey(p.id) ?: key)
-            }
-            override val name: String get() = current().name
-            override fun send(
-                request: goodhub.core.cloud.CloudChatRequest,
-                onActivity: (() -> Unit)?,
-            ): Sequence<goodhub.core.cloud.CloudStreamEvent> =
-                current().send(request, onActivity)
-        }
-    }
-
-    /** BYOK 配置仓构造单源（会话接线批②：聊天链与资源中心段共用同 prefs/secure 文件）。 */
-    private fun buildByokStore(): ByokStoreBridge {
-        val prefs = object : com.zzh.goodhub.mcpbridge.SharedPreferencesMirror {
-            private val sp = getSharedPreferences("goodhub_byok", Context.MODE_PRIVATE)
-            override fun getString(key: String): String? = sp.getString(key, null)
-            override fun putString(key: String, value: String) {
-                sp.edit().putString(key, value).apply()
-            }
-            override fun remove(key: String) {
-                sp.edit().remove(key).apply()
-            }
-        }
-        val secure = object : SecureKeyValue {
-            // 验证档：明文 prefs 承载（AM1 HMAC 口径生产实现接 Keystore，随收口批换装）。
-            private val sp = getSharedPreferences("goodhub_byok_secure", Context.MODE_PRIVATE)
-            override fun read(key: String): String? = sp.getString(key, null)
-            override fun write(key: String, value: String) {
-                sp.edit().putString(key, value).apply()
-            }
-            override fun delete(key: String) {
-                sp.edit().remove(key).apply()
-            }
-        }
-        return ByokStoreBridge(prefs, secure)
-    }
-
     private fun buildChatSource(
         consentController: com.zzh.goodhub.ui.chat.GatewayConsentController,
         taskLedger: com.zzh.goodhub.mcpbridge.TaskLedgerStore,
@@ -807,7 +634,7 @@ class NativeShellActivity : ComponentActivity() {
         remoteRuntime: com.zzh.goodhub.mcpbridge.RemoteServerRuntime? = null,
     ): ChatPageUiSource? {
         return try {
-            val byok = buildByokStore()
+            val byok = buildHostByokStore(this@NativeShellActivity)
             val profiles = byok.load()
             // Guarded 链装配（架构债 #29 补线）：L2 delegate 双路（前台应用内卡 /
             // 后台全屏醒目呼叫）+ 记忆工具面（update_memory=L2 确认卡消费方）。
@@ -825,7 +652,7 @@ class NativeShellActivity : ComponentActivity() {
             // profile 在位——缺席延迟到 send 时报错（用户后配 profile 免重启生效，
             // 修复「编排桥未接入（聊天批⑥）」一次性装配快照缺陷 2026-12-17）。
             val cloudFace = object : com.zzh.goodhub.mcpbridge.CloudLlmEngineFace {
-                private fun delegate() = byokEngineFace()
+                private fun delegate() = hostByokEngineFace(this@NativeShellActivity)
                     ?: error("云端引擎缺席（BYOK profile 未配置）")
                 override val name: String
                     get() = runCatching { delegate().name }.getOrDefault("云端（未配置）")

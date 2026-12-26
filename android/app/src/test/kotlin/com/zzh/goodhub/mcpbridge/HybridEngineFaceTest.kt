@@ -260,7 +260,28 @@ class HybridEngineFaceTest {
     }
 
     @Test
-    fun `可自愈装载失败降级云端完成本轮`() {
+    fun `可自愈装载失败自动模式降级云端完成本轮`() {
+        val cloud = FakeCloud()
+        val device = FakeDevice()
+        val load = object : DeviceLoadCoordinator.EnableCapable {
+            override var loadState = DeviceLoadCoordinator.LoadState.idle
+            override fun enable() {
+                throw DeviceLoadCoordinator.OnDeviceLoadException(
+                    "engine died during load", degraded = true, retryable = true,
+                )
+            }
+        }
+        val f = newFace(cloud, device, load, preferOnDevice = false)
+        val out = f.send(request())
+        assertEquals(listOf("cloud"), out.filterIsInstance<CloudTextDelta>().map { it.text })
+        assertEquals(1, cloud.calls.size)
+        assertTrue(device.calls.isEmpty())
+    }
+
+    @Test
+    fun `优先端侧装载失败不静默切云显式报错`() {
+        // 2026-12-18 用户拍板：显式「优先端侧」下装载失败不静默切云——模型切换
+        // 必须主动提醒（自动模式仍产出优先切云，见上一条）。
         val cloud = FakeCloud()
         val device = FakeDevice()
         val load = object : DeviceLoadCoordinator.EnableCapable {
@@ -272,9 +293,9 @@ class HybridEngineFaceTest {
             }
         }
         val f = newFace(cloud, device, load, preferOnDevice = true)
-        val out = f.send(request())
-        assertEquals(listOf("cloud"), out.filterIsInstance<CloudTextDelta>().map { it.text })
-        assertEquals(1, cloud.calls.size)
+        val e = assertThrows(InferenceException::class.java) { f.send(request()) }
+        assertTrue(e.message!!.contains("优先端侧"))
+        assertTrue(cloud.calls.isEmpty())
         assertTrue(device.calls.isEmpty())
     }
 }
