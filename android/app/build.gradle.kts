@@ -58,6 +58,26 @@ android {
         versionName = versionProps.getProperty("versionName") ?: "1.0.0-p5"
     }
 
+    // release 签名（2026-12-25 方案 A：与 goodTools 插件同 keystore 对齐同签名私有
+    // 生态）：凭据走 ../.env 的 RELEASE_* 键（与 goodTools 仓同一份 jks，gitignore 内）。
+    // 缺凭据回退 debug 签名（本地开发不炸，但与 goodTools 不同签名 → 插件信任卡不认）。
+    signingConfigs {
+        create("release") {
+            val envFile = rootProject.file("../.env")
+            val env = mutableMapOf<String, String>()
+            if (envFile.exists()) {
+                envFile.readLines().forEach { line ->
+                    val idx = line.indexOf('=')
+                    if (idx > 0) env[line.substring(0, idx).trim()] = line.substring(idx + 1).trim().trim('"')
+                }
+            }
+            storeFile = env["RELEASE_STORE_FILE"]?.let { file(it) }
+            storePassword = env["RELEASE_STORE_PASSWORD"]
+            keyAlias = env["RELEASE_KEY_ALIAS"]
+            keyPassword = env["RELEASE_KEY_PASSWORD"]
+        }
+    }
+
     // S3 换线（2026-10-29）：cpp/ 探针三件（engine_probe/genie_smoke/
     // genie_session）随裸 Genie C API 链整体退役——推理后端 = geniex-android
     // AAR（Maven，自带 QNN 2.45 运行时全家桶）。
@@ -110,13 +130,11 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         // dogfood 渠道（2026-11-20 用户拍板）：release 基础 + versionName -dogfood
-        // 后缀，同包名覆盖安装，不设 productFlavor；签名沿用 release 现状（debug keys）。
+        // 后缀，同包名覆盖安装，不设 productFlavor；签名沿用 release（goodtools-release.jks，2026-12-25 方案 A）。
         create("dogfood") {
             initWith(getByName("release"))
             versionNameSuffix = "-dogfood"
@@ -191,7 +209,7 @@ dependencies {
     // 解析路径：复合构建（android/settings.gradle.kts 的 includeBuild，优先）
     // → mavenLocal()（toolbox run sdk-dep 发布）→ 远端 Maven（坐标发布后）。
     // 版本与 contract_version 绑定，见 SDK 仓 VERSION 文件。
-    implementation("com.zzh.goodhub.mcp:goodhub-mcp-contract:0.6.0")
+    implementation("com.zzh.goodhub.mcp:goodhub-mcp-contract:0.6.1")
 
     // P2 合流（native-migration §4.2）：:app mcp 桥包消费 :core 语义内核
     implementation(project(":core"))
