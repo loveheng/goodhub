@@ -1,6 +1,5 @@
 package com.zzh.goodhub.mcpbridge
 
-import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
@@ -21,14 +20,15 @@ interface AesGcmCipher {
 
 /** 真实 AES/GCM 实现（密钥注入）：blob 格式 = `enc1:` || base64(12B IV || ciphertext)。 */
 class AesGcmCipherImpl(private val key: SecretKey) : AesGcmCipher {
-    private val random = SecureRandom()
 
     override fun encrypt(plain: String): String {
-        val iv = ByteArray(12).also(random::nextBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
+        // IV 由密钥层自动生成：Android Keystore 主钥默认 randomizedEncryptionRequired，
+        // ENCRYPT_MODE 显式传 IV 恒抛「Caller-provided IV not permitted」
+        // （JVM 普通密钥不复现——单测绿但真机全挂的口径差）。
+        cipher.init(Cipher.ENCRYPT_MODE, key)
         val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-        val blob = iv + ct
+        val blob = cipher.iv + ct
         return "enc1:" + Base64.getEncoder().encodeToString(blob)
     }
 

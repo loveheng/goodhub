@@ -31,6 +31,20 @@ class MigratingSecureStoreTest {
     }
 
     @Test
+    fun `encrypt blob 格式钉——enc1 前缀且 IV 为 12 字节自动生成`() {
+        // 回归钉：ENCRYPT_MODE 严禁显式传 IV——Android Keystore 主钥默认
+        // randomizedEncryptionRequired，调用方 IV 恒抛「Caller-provided IV not
+        // permitted」（JVM 普通密钥不复现，真机全挂；本钉锁 blob 形态 =
+        // enc1: || base64(12B IV || ct)，加密侧 IV 必须取自 cipher.iv）。
+        val c = cipher()
+        val blob = c.encrypt("v")
+        assertTrue(blob.startsWith("enc1:"))
+        val bytes = java.util.Base64.getDecoder().decode(blob.removePrefix("enc1:"))
+        assertTrue(bytes.size > 12)
+        assertEquals("v", c.decrypt(blob))
+    }
+
+    @Test
     fun `decrypt rejects foreign blob`() {
         assertNull(cipher().decrypt("plaintext"))
         assertNull(cipher().decrypt("enc1:AAAA"))

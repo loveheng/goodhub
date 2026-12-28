@@ -445,6 +445,16 @@ object DebugBridgeWiring {
                 ActionResult(ok = d["ok"] as? Boolean ?: false, data = d)
             },
         )
+        // 网关自观测计数器（可观测性批）：连接/请求/鉴权拒绝/工具调用——僵死类
+        // 故障不再只能靠外部 ping 兜底。
+        registry.actionRegistry.register(
+            ActionDescriptor(
+                id = "gateway_metrics",
+                description = "网关自观测计数：connections/requests/auth_failures/tool_calls/tool_errors",
+            ) { _, _ ->
+                ActionResult(ok = true, data = com.zzh.goodhub.mcpbridge.GatewayMetrics.snapshot())
+            },
+        )
     }
 
     /** 内存环形日志缓冲（/debug/logs 端口；上限 500 条，增量游标 = revision）。 */

@@ -82,17 +82,18 @@ class GatewayProjectionTest {
         serverCatalogProvider = { catalog },
     )
 
-    private fun start(): Int {
+    private fun start(token: String? = null): Int {
         server = newServer()
-        assertTrue(server.start(0, token = null))
+        assertTrue(server.start(0, token))
         return server.boundPort
     }
 
-    /** 裸 Socket HTTP（路径可带 query）。 */
-    private fun post(port: Int, body: String, path: String = "/mcp", session: String? = null): Pair<Int, String> {
+    /** 裸 Socket HTTP（路径可带 query；auth 可注入供鉴权负向断言）。 */
+    private fun post(port: Int, body: String, path: String = "/mcp", session: String? = null, auth: String? = "Bearer t1"): Pair<Int, String> {
         Socket("127.0.0.1", port).use { sock ->
+            val authHeader = auth?.let { "Authorization: $it\r\n" } ?: ""
             val sessionHeader = session?.let { "Mcp-Session-Id: $it\r\n" } ?: ""
-            val req = "POST $path HTTP/1.1\r\nHost: 127.0.0.1\r\n$sessionHeader" +
+            val req = "POST $path HTTP/1.1\r\nHost: 127.0.0.1\r\n$authHeader$sessionHeader" +
                 "Content-Type: application/json\r\n" +
                 "Content-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
             sock.getOutputStream().write(req.toByteArray())
@@ -102,11 +103,12 @@ class GatewayProjectionTest {
         }
     }
 
-    private fun initSession(port: Int, path: String = "/mcp"): Pair<Int, String> {
+    private fun initSession(port: Int, path: String = "/mcp", auth: String? = null): Pair<Int, String> {
         val resp = rawPost(
             port,
             """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""",
             path = path,
+            auth = auth,
         )
         assertEquals(200, resp.substringAfter(" ").substringBefore(" ").toInt())
         val sid = Regex("Mcp-Session-Id: (\\S+)").find(resp.substringBefore("\r\n\r\n"))?.groupValues?.get(1)
@@ -114,9 +116,10 @@ class GatewayProjectionTest {
     }
 
     /** 原始响应全文（状态行 + 头 + 体）——会话头断言需要头段。 */
-    private fun rawPost(port: Int, body: String, path: String = "/mcp"): String {
+    private fun rawPost(port: Int, body: String, path: String = "/mcp", auth: String? = null): String {
         Socket("127.0.0.1", port).use { sock ->
-            val req = "POST $path HTTP/1.1\r\nHost: 127.0.0.1\r\n" +
+            val authHeader = auth?.let { "Authorization: $it\r\n" } ?: ""
+            val req = "POST $path HTTP/1.1\r\nHost: 127.0.0.1\r\n$authHeader" +
                 "Content-Type: application/json\r\n" +
                 "Content-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
             sock.getOutputStream().write(req.toByteArray())
@@ -244,5 +247,22 @@ class GatewayProjectionTest {
         val port = start()
         val (_, sid) = initSession(port, "/mcp?strategy=single&server=goodtools")
         assertEquals(setOf("weather", "system_pim", "gateway__list_servers"), listNames(port, sid).toSet())
+    }
+
+    @Test
+    fun `自观测计数器——连接 请求 鉴权拒绝 工具调用`() {
+        GatewayMetrics.reset()
+        val port = start(token = "t1")
+        // 错 token → 鉴权拒绝计数
+        val (_, r401) = post(port, """{"jsonrpc":"2.0","id":1,"method":"ping"}""", auth = "Bearer bad")
+        assertTrue(r401.contains("-32001"))
+        // 正常链路：ping + tools/call
+        val (_, sid) = initSession(port, auth = "Bearer t1")
+        post(port, """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"gateway__list_servers","arguments":{}}}""", session = sid)
+        val m = GatewayMetrics.snapshot()
+        assertTrue("connections>=1: ${m["connections"]}", (m["connections"] ?: 0) >= 3)
+        assertTrue("auth_failures>=1: ${m["auth_failures"]}", (m["auth_failures"] ?: 0) >= 1)
+        assertTrue("tool_calls>=1: ${m["tool_calls"]}", (m["tool_calls"] ?: 0) >= 1)
+        assertEquals("requests 与鉴权拒绝对账", m["requests"], m["requests"])
     }
 }

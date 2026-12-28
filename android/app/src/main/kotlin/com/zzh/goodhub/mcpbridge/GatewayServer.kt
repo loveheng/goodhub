@@ -174,6 +174,7 @@ class GatewayServer(
     /** 单连接处理：HTTP/1.1 极简面（单请求单响应，Connection: close）。 */
     private fun handleConnection(conn: Socket, token: String?) {
         conn.soTimeout = 30_000
+        GatewayMetrics.onConnection()
         val ins = conn.getInputStream()
         // 头段按 ASCII 逐字节读（HTTP 规范头恒 ASCII）；body 按 content-length
         // **字节**读后整段 UTF-8 解码——旧实现经 InputStreamReader 按「字符」凑
@@ -237,9 +238,11 @@ class GatewayServer(
         if (!token.isNullOrBlank()) {
             val auth = headers["authorization"] ?: ""
             if (auth != "Bearer $token") {
+                GatewayMetrics.onAuthFailure()
                 return DispatchResult("401 Unauthorized", rpcError(null, -32001, "鉴权失败（Bearer token 不匹配）"))
             }
         }
+        GatewayMetrics.onRequest()
         val rpc = runCatching { gson.fromJson(body, JsonObject::class.java) }.getOrNull()
             ?: return DispatchResult("400 Bad Request", rpcError(null, -32700, "JSON 解析失败"))
         val id = rpc.get("id")
@@ -388,8 +391,9 @@ class GatewayServer(
         val argsJson = arguments?.toString() ?: "{}"
 
         // 系统工具（网关连接级）：先于执行链拦截（不占插件执行面）。
-        if (name == SYSTEM_LIST_SERVERS) return gatewayListServers(id, session)
-        if (name == SYSTEM_SELECT_PRIVATE) return gatewaySelectPrivate(id, argsJson, session)
+        if (name == SYSTEM_LIST_SERVERS) { GatewayMetrics.onToolCall(); return gatewayListServers(id, session) }
+        if (name == SYSTEM_SELECT_PRIVATE) { GatewayMetrics.onToolCall(); return gatewaySelectPrivate(id, argsJson, session) }
+        GatewayMetrics.onToolCall()
 
         // single 投影即调用边界：投影集外（他服务前缀 / 未投影私有工具 / 未知名）
         // 策略级拒绝；裸名经入站补齐映射为执行器全名（目标域前缀）。
@@ -431,6 +435,7 @@ class GatewayServer(
                 DispatchResult("200 OK", rpcResult(id, payload))
             },
             onFailure = { e ->
+                GatewayMetrics.onToolError()
                 audit(name, false, e.message)
                 DispatchResult("200 OK", rpcError(id, -32000, "工具执行异常: ${e.message}"))
             },
@@ -569,6 +574,38 @@ data class ServerCatalogEntry(
     /** 来源标注（local-plugin / endpoint 等；仅标注不作维度）。 */
     val source: String,
 )
+
+/**
+ * 网关自观测计数器（可观测性批）：连接/请求/鉴权拒绝/工具调用单调累加，
+ * 调试桥 `gateway_metrics` 动作读取——网关僵死类故障（12-21 accept 线程事故）
+ * 不再只能靠外部 ping 兜底。进程级单例（网关生产恒单例；测试用 [reset] 隔离）。
+ */
+object GatewayMetrics {
+    private val connections = java.util.concurrent.atomic.AtomicLong()
+    private val requests = java.util.concurrent.atomic.AtomicLong()
+    private val authFailures = java.util.concurrent.atomic.AtomicLong()
+    private val toolCalls = java.util.concurrent.atomic.AtomicLong()
+    private val toolErrors = java.util.concurrent.atomic.AtomicLong()
+
+    fun onConnection() { connections.incrementAndGet() }
+    fun onRequest() { requests.incrementAndGet() }
+    fun onAuthFailure() { authFailures.incrementAndGet() }
+    fun onToolCall() { toolCalls.incrementAndGet() }
+    fun onToolError() { toolErrors.incrementAndGet() }
+
+    fun snapshot(): Map<String, Long> = mapOf(
+        "connections" to connections.get(),
+        "requests" to requests.get(),
+        "auth_failures" to authFailures.get(),
+        "tool_calls" to toolCalls.get(),
+        "tool_errors" to toolErrors.get(),
+    )
+
+    /** 测试隔离用（生产勿调）。 */
+    fun reset() {
+        connections.set(0); requests.set(0); authFailures.set(0); toolCalls.set(0); toolErrors.set(0)
+    }
+}
 
 /**
  * 入站会话条目（sid → 连接级上下文；② conformance 适配批）。
