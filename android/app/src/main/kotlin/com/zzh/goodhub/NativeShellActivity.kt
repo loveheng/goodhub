@@ -3,6 +3,7 @@ package com.zzh.goodhub
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
@@ -15,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.zzh.goodhub.ui.chat.ChatRunBridge
+import com.zzh.goodhub.ui.shell.ShellNavBus
 import com.zzh.goodhub.chat.ChatRunExecutorFactory
 import com.zzh.goodhub.mcpbridge.ByokCloudEngine
 import com.zzh.goodhub.mcpbridge.ByokProtocol
@@ -435,6 +437,30 @@ class NativeShellActivity : ComponentActivity() {
                     gatewaySessionBinding(sid),
                 )
             },
+            // 投影海关批：挂载快照提供位（initialize 期策略会话的四级投影管道输入）
+            projectionFacesProvider = {
+                val snap = com.zzh.goodhub.mcpbridge.RemoteServerRuntime.merge(
+                    pluginRuntime.snapshot(),
+                    remoteRuntime.snapshot(),
+                )
+                com.zzh.goodhub.mcpbridge.ProjectionFilter.ServerFaces(
+                    faces = snap.faces,
+                    privateServerIds = snap.privateServerIds,
+                )
+            },
+            // 系统工具 gateway__list_servers 目录源：实时现算（id/私有级/来源/shared 数）
+            serverCatalogProvider = {
+                val pluginSnap = pluginRuntime.snapshot()
+                val snap = com.zzh.goodhub.mcpbridge.RemoteServerRuntime.merge(pluginSnap, remoteRuntime.snapshot())
+                snap.faces.map { (sid, face) ->
+                    com.zzh.goodhub.mcpbridge.ServerCatalogEntry(
+                        id = sid,
+                        private = sid in snap.privateServerIds,
+                        sharedTools = face.cachedSchemas.count { it.visibility == "shared" },
+                        source = if (sid in pluginSnap.faces) "local-plugin" else "endpoint",
+                    )
+                }
+            },
         )
         // ②③ 会话批：会话级绑定/豁免读取位绑定真身（构造后赋值——请求期才
         // 执行，彼时 gatewayServer 已就绪；占位默认值仅防初始化窗口误调）。
@@ -578,6 +604,18 @@ class NativeShellActivity : ComponentActivity() {
             }
         }
         setContentView(composeView)
+
+        // 系统返回手势接线（bugfix 2026-12-28）：壳内页面栈（ShellNavBus）此前无任何
+        // 返回拦截，返回手势无人消费 → Activity 直接 finish 退到桌面。栈非空时拦截
+        // 返回弹栈回主页；栈空（主页）时释放回调，保留系统默认退出。
+        val shellBackCallback = onBackPressedDispatcher.addCallback(this) {
+            ShellNavBus.pop()
+        }
+        lifecycleScope.launch {
+            ShellNavBus.stack.collect { stack ->
+                shellBackCallback.isEnabled = stack.isNotEmpty()
+            }
+        }
     }
 
     /** 前台进入预热消费（余项接线批：场景 B 暂存标记 TTL 内即触发端侧装载）。 */

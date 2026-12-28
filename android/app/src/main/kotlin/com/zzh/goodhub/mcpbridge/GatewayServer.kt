@@ -54,6 +54,18 @@ class GatewayServer(
      * 宿主装配传 BuildConfig 真版本——标准 MCP 客户端握手首帧即可读宿主身份。
      */
     private val serverInfo: Map<String, String>? = null,
+    /**
+     * 投影海关（策略投影批）：挂载快照提供位——initialize 期解析 `?policy=`
+     * 绑定会话策略后，tools/list / tools/call 均按本位提供的 faces 现算投影。
+     * null = 无策略投影输入（既有 shared-only 海关路径零破坏）。
+     */
+    private val projectionFacesProvider: (() -> ProjectionFilter.ServerFaces)? = null,
+    /**
+     * 系统工具 `gateway__list_servers` 目录源：宿主装配层从挂载快照现算
+     * （id / tier / source / shared 数；不含凭据与端点——零隐私约束）。
+     * null = 不暴露系统工具。
+     */
+    private val serverCatalogProvider: (() -> List<ServerCatalogEntry>)? = null,
 ) {
 
     private val gson = Gson()
@@ -235,8 +247,23 @@ class GatewayServer(
 
         // ②：initialize 是唯一建会话入口（其余方法可选带会话头——兼容既有单帧客户端）。
         if (method == "initialize") {
+            // 投影海关：URL query 策略解析（仅连接建立期；后续请求一律忽略 URL
+            // 参数只读会话绑定策略——Dart 版同语义）。非法策略 Fail-Fast -32602。
+            val policy = try {
+                ProjectionPolicy.fromQuery(parseQuery(requestLine))
+            } catch (e: IllegalArgumentException) {
+                return DispatchResult("400 Bad Request", rpcError(id, -32602, e.message ?: "非法投影策略"))
+            }
             val sid = newSessionId()
-            sessions[sid] = GatewaySession(sid)
+            val session = GatewaySession(sid)
+            session.policy = policy
+            // single 切入即绑定（2026-10-24 裁决）：指向任意已挂载服务都无条件绑定
+            // 本连接 activePrivateServerId = target（私有目标放行防火墙 + 海关豁免）。
+            // private 私有叠加同理：绑定即信任边界，目标私有域全量进面（§投影策略规范）。
+            if (policy?.type == ProjectionPolicyType.SINGLE || policy?.type == ProjectionPolicyType.PRIVATE) {
+                session.activePrivateServerId = policy.serverId
+            }
+            sessions[sid] = session
             pruneSessions()
             return DispatchResult(
                 "200 OK",
@@ -271,6 +298,10 @@ class GatewayServer(
 
     private companion object {
         val sidRandom = java.security.SecureRandom()
+
+        /** 系统工具名（gateway__ 命名空间，设计 SSOT = host-tools-gateway-export.md）。 */
+        const val SYSTEM_LIST_SERVERS = "gateway__list_servers"
+        const val SYSTEM_SELECT_PRIVATE = "gateway__select_private"
 
         /** 会话表上限（②）：LRU 防泄漏——超限按最后活跃时间淘汰最旧会话。 */
         const val MAX_SESSIONS = 256
@@ -317,32 +348,65 @@ class GatewayServer(
     }
 
     /** tools/list 投影（海关 F1.9：PC 投影只回 shared；未接线 = 恒空诚实降级）。
-     *  ②③：会话在场走会话级投影位（连接级私有绑定使私有域进面）。 */
+     *  ②③：会话在场走会话级投影位（连接级私有绑定使私有域进面）。
+     *  投影海关批：initialize 绑定了策略的会话走四级投影管道
+     *  （海关→防火墙→策略过滤→命名；single 剥前缀直出），并附系统工具——
+     *  single 下 `gateway__select_private` 隐藏（已绑定，无需切换），其余档列出。 */
     private fun toolsListPayload(session: GatewaySession?): Map<String, List<Map<String, Any?>>> {
-        val schemas = sessionToolsProvider?.invoke(session?.id ?: "") ?: toolsProvider?.invoke() ?: emptyList()
-        val tools = schemas.map { s ->
-            val schema: Any = s.parametersSchema?.let {
-                runCatching { JsonParser.parseString(it) }.getOrNull() ?: JsonObject()
-            } ?: JsonObject()
-            mapOf("name" to s.name, "description" to s.description, "inputSchema" to schema)
+        val tools: List<Map<String, Any?>> = if (projectionFacesProvider != null) {
+            val faces = projectionFacesProvider.invoke()
+            val projected = ProjectionFilter.project(session?.policy, faces, session?.activePrivateServerId)
+            projected.map { e ->
+                mapOf(
+                    "name" to e.schema.name,
+                    "description" to e.schema.description,
+                    "inputSchema" to (e.schema.parametersSchema?.let {
+                        runCatching { JsonParser.parseString(it) }.getOrNull() ?: JsonObject()
+                    } ?: JsonObject()),
+                )
+            } + systemToolSchemas(session)
+        } else {
+            val schemas = sessionToolsProvider?.invoke(session?.id ?: "") ?: toolsProvider?.invoke() ?: emptyList()
+            schemas.map { s ->
+                val schema: Any = s.parametersSchema?.let {
+                    runCatching { JsonParser.parseString(it) }.getOrNull() ?: JsonObject()
+                } ?: JsonObject()
+                mapOf("name" to s.name, "description" to s.description, "inputSchema" to schema)
+            }
         }
         return mapOf("tools" to tools)
     }
 
     /** tools/call：Guarded 链执行 → PII 出站遮蔽 → ops 审计 → JSON-RPC 结果。
-     *  ②③：会话在场走会话级执行器（连接级私有绑定持久——占槽跨请求生效）。 */
+     *  ②③：会话在场走会话级执行器（连接级私有绑定持久——占槽跨请求生效）。
+     *  投影海关批：系统工具（gateway__ 命名空间）网关内自应答不经执行链；
+     *  single 策略投影即调用边界——投影集外调用 -32602 策略级拒绝。 */
     private fun handleToolsCall(id: com.google.gson.JsonElement?, params: JsonObject?, session: GatewaySession?): DispatchResult {
         val name = params?.get("name")?.asString
             ?: return DispatchResult("400 Bad Request", rpcError(id, -32602, "缺 tools/call name"))
         val arguments = params.get("arguments")
         val argsJson = arguments?.toString() ?: "{}"
 
+        // 系统工具（网关连接级）：先于执行链拦截（不占插件执行面）。
+        if (name == SYSTEM_LIST_SERVERS) return gatewayListServers(id, session)
+        if (name == SYSTEM_SELECT_PRIVATE) return gatewaySelectPrivate(id, argsJson, session)
+
+        // single 投影即调用边界：投影集外（他服务前缀 / 未投影私有工具 / 未知名）
+        // 策略级拒绝；裸名经入站补齐映射为执行器全名（目标域前缀）。
+        var callName = name
+        val policy0 = session?.policy
+        if (policy0?.type == ProjectionPolicyType.SINGLE && projectionFacesProvider != null) {
+            val entries = ProjectionFilter.project(policy0, projectionFacesProvider.invoke(), session?.activePrivateServerId)
+            callName = ProjectionFilter.resolveInbound(name, policy0, entries)
+                ?: return DispatchResult("200 OK", rpcError(id, -32602, "single 投影边界：工具 $name 不在本连接投影集内（目标域 ${policy0.serverId}）"))
+        }
+
         val started = System.currentTimeMillis()
         // 每请求消费执行器提供位（插件挂载批：快照换代即下轮生效；null = 固定链）。
         // ②③：会话在场优先会话级执行器——该会话的私有绑定 + 豁免集随会话持久。
         val activeExecutor = session?.let { sessionExecutorProvider?.invoke(it.id) }
             ?: executorProvider?.invoke() ?: executor
-        val result = runCatching { activeExecutor.execute(goodhub.core.tool.AssembledToolCall(id = name, name = name, argumentsJson = argsJson)) }
+        val result = runCatching { activeExecutor.execute(goodhub.core.tool.AssembledToolCall(id = name, name = callName, argumentsJson = argsJson)) }
         val elapsed = System.currentTimeMillis() - started
 
         // ③：use_server 占槽写回会话（连接级私有绑定，不改宿主槽位）。
@@ -400,7 +464,111 @@ class GatewayServer(
                 "error" to mapOf("code" to code, "message" to message),
             ),
         )
+
+    /** 请求行 URL query 解析（仅键值对；值可省略 = ""；%XX 与 '+' 标准 URL 解码）。 */
+    private fun parseQuery(requestLine: String): Map<String, String?> {
+        val path = requestLine.substringAfter(" ").substringBefore(" ")
+        val q = path.substringAfter("?", missingDelimiterValue = "")
+        if (q.isEmpty()) return emptyMap()
+        fun dec(v: String) = java.net.URLDecoder.decode(v, "UTF-8")
+        return q.split("&").filter { it.isNotEmpty() }.associate {
+            dec(it.substringBefore("=")) to dec(it.substringAfter("=", missingDelimiterValue = ""))
+        }
+    }
+
+    /** 系统工具目录 schema（gateway__ 命名空间；单点 owner = 本类）。 */
+    private fun systemToolSchemas(session: GatewaySession?): List<Map<String, Any?>> {
+        val schemas = mutableListOf<Map<String, Any?>>()
+        schemas += mapOf(
+            "name" to SYSTEM_LIST_SERVERS,
+            "description" to "列出网关当前已挂载的全部 MCP 服务（id/隐私级别/来源/只读工具数；不含凭据与服务内容）",
+            "inputSchema" to emptyMap<String, Any?>(),
+        )
+        if (session?.policy?.type != ProjectionPolicyType.SINGLE) {
+            schemas += mapOf(
+                "name" to SYSTEM_SELECT_PRIVATE,
+                "description" to "切换本连接投影策略：single（剥前缀裸名只看一服务）/ private（联邦面+私有叠加）/ full（联邦面）；只改本连接，不改宿主状态",
+                "inputSchema" to mapOf(
+                    "type" to "object",
+                    "properties" to mapOf(
+                        "policy" to mapOf("type" to "string", "enum" to listOf("single", "private", "full"), "description" to "目标策略；pruned 仅连接建立期可用"),
+                        "server" to mapOf("type" to "string", "description" to "single/private 的目标服务 id"),
+                        "scope" to mapOf("type" to "string", "description" to "旧参数兼容别名（=policy，优先级低）"),
+                    ),
+                ),
+            )
+        }
+        return schemas
+    }
+
+    /** `gateway__list_servers`：实时现算挂载清单（无目录源 = 空列表诚实降级）。 */
+    private fun gatewayListServers(id: com.google.gson.JsonElement?, session: GatewaySession?): DispatchResult {
+        val entries = serverCatalogProvider?.invoke() ?: emptyList()
+        val servers = entries.map {
+            mapOf(
+                "server_id" to it.id,
+                "tier" to if (it.private) "private" else "public",
+                "source" to it.source,
+                "shared_tools" to it.sharedTools,
+                "current" to (it.id == session?.activePrivateServerId),
+                "policy_target" to (session?.policy?.serverId == it.id),
+            )
+        }
+        val text = gson.toJson(mapOf("servers" to servers))
+        return DispatchResult(
+            "200 OK",
+            rpcResult(id, gson.toJson(mapOf("content" to listOf(mapOf("type" to "text", "text" to text)), "isError" to false))),
+        )
+    }
+
+    /** `gateway__select_private`：只改本连接投影策略与绑定（MO6 不碰宿主槽位机）。 */
+    private fun gatewaySelectPrivate(id: com.google.gson.JsonElement?, argsJson: String, session: GatewaySession?): DispatchResult {
+        session ?: return DispatchResult("200 OK", rpcError(id, -32602, "无会话：请先 initialize 获取 Mcp-Session-Id"))
+        val args = runCatching { gson.fromJson(argsJson, JsonObject::class.java) }.getOrNull() ?: JsonObject()
+        val policyKey = args.get("policy")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+            ?: args.get("scope")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+            ?: return DispatchResult("200 OK", rpcError(id, -32602, "缺 policy 参数（single|private|full）"))
+        val server = args.get("server")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        val tag = args.get("tag")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        val policy = ProjectionPolicy.parse(policyKey, server, tag)
+        if (policyKey == "pruned" || policy?.type == ProjectionPolicyType.PRUNED) {
+            // pruned 连接内拒绝（tag 只在建立期可用——可自纠话术指向 policy=single）。
+            return DispatchResult(
+                "200 OK",
+                rpcError(id, -32602, "pruned 仅连接建立期可用（?policy=pruned&tag=…）：连接内切换请改用 policy=single（单一服务收敛）或 full（联邦面）"),
+            )
+        }
+        policy ?: return DispatchResult("200 OK", rpcError(id, -32602, "非法策略: $policyKey（合法 = single|private|full，single/private 需配 server=）"))
+        // private 限私有服务；single 允许任意已挂载服务（通用收敛语义）。
+        if (policy.type == ProjectionPolicyType.PRIVATE) {
+            val snapshot = projectionFacesProvider?.invoke()
+            if (snapshot != null && policy.serverId !in snapshot.privateServerIds) {
+                return DispatchResult("200 OK", rpcError(id, -32602, "policy=private 的目标须为私有服务：${policy.serverId} 不是私有域"))
+            }
+        }
+        session.policy = policy
+        if (policy.type == ProjectionPolicyType.SINGLE) session.activePrivateServerId = policy.serverId
+        if (policy.type == ProjectionPolicyType.FULL) session.activePrivateServerId = null
+        val note = gson.toJson(
+            mapOf("ok" to true, "policy" to policy.type.name.lowercase(), "server" to policy.serverId, "note" to "本轮即可调用新投影集内工具"),
+        )
+        return DispatchResult(
+            "200 OK",
+            rpcResult(id, gson.toJson(mapOf("content" to listOf(mapOf("type" to "text", "text" to note)), "isError" to false))),
+        )
+    }
 }
+
+/** 系统工具 `gateway__list_servers` 目录条目（宿主装配层从挂载快照现算）。 */
+data class ServerCatalogEntry(
+    val id: String,
+    /** true = 私有域（本地插件恒私有；远程端点按 tier）。 */
+    val private: Boolean,
+    /** shared 声明工具数（目录只给计数，不给工具内容）。 */
+    val sharedTools: Int,
+    /** 来源标注（local-plugin / endpoint 等；仅标注不作维度）。 */
+    val source: String,
+)
 
 /**
  * 入站会话条目（sid → 连接级上下文；② conformance 适配批）。
@@ -413,6 +581,10 @@ class GatewayServer(
 private class GatewaySession(val id: String) {
     @Volatile
     var activePrivateServerId: String? = null
+
+    /** 投影海关：initialize 期绑定的策略（null = 未绑定，按 full 语义求值）。 */
+    @Volatile
+    var policy: ProjectionPolicy? = null
 
     @Volatile
     var lastActivity: Long = System.currentTimeMillis()
