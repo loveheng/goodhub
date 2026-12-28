@@ -1,6 +1,6 @@
 # AGENTS.md
 
-goodhub —— AI 宿主 App（master / 交互式 MCP 客户端）：认领 goodshare 远程 AI 任务（claim→推理→apply）。Flutter，Android 首发。
+goodhub —— AI 宿主 App（master / 交互式 MCP 客户端）：认领 goodshare 远程 AI 任务（claim→推理→apply）。Kotlin + Compose 纯 Android 原生（Gradle-only），Android 首发。
 
 本仓库的 AI 协作体系在 `.agents/skills/`（随仓库版本化），**按需读取对应 SKILL.md**，不要凭记忆猜项目约定：
 
