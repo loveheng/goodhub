@@ -36,12 +36,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.zzh.goodhub.ui.shell.ShellNavBus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -148,6 +151,24 @@ fun MemoryBoardPage(source: MemoryStoreUiSource?, onFlash: (String) -> Unit = {}
         }
     }
 
+    // 双层顶栏挂账收口：导出/粉碎并壳顶栏 actions——组合期经 SideEffect 注册，
+    // 页面离栈（DisposableEffect 卸载）即清理，防动作残留到其他子页。
+    val topActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        IconButton(onClick = ::export) {
+            Icon(Icons.Outlined.IosShare, contentDescription = "复制全量到剪贴板（含锚点）")
+        }
+        IconButton(onClick = {
+            // 粉碎确认（危险操作二次确认；srv 级保留语义随文案明示）。
+            purgeConfirm = true
+        }) {
+            Icon(Icons.Outlined.DeleteSweep, contentDescription = "粉碎用户级记忆", tint = t.danger)
+        }
+    }
+    SideEffect { ShellNavBus.registerTopActions(topActions) }
+    DisposableEffect(Unit) {
+        onDispose { ShellNavBus.registerTopActions(null) }
+    }
+
     // insets 清零理由同 SettingsPage（壳级已消费，防双份留白）。
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -155,20 +176,6 @@ fun MemoryBoardPage(source: MemoryStoreUiSource?, onFlash: (String) -> Unit = {}
         // TopAppBar——导出/粉碎降为顶栏下的动作行（状态单源仍在本页）。
     ) { inner ->
         Column(Modifier.padding(inner)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                IconButton(onClick = ::export) {
-                    Icon(Icons.Outlined.IosShare, contentDescription = "复制全量到剪贴板（含锚点）")
-                }
-                IconButton(onClick = {
-                    // 粉碎确认（危险操作二次确认；srv 级保留语义随文案明示）。
-                    purgeConfirm = true
-                }) {
-                    Icon(Icons.Outlined.DeleteSweep, contentDescription = "粉碎用户级记忆", tint = t.danger)
-                }
-            }
             TabRow(selectedTabIndex = tab) {
                 listOf("记忆条目", "踩坑教训", "操作审计", "提示词").forEachIndexed { i, label ->
                     Tab(

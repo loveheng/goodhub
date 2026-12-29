@@ -1,5 +1,10 @@
 package com.zzh.goodhub.ui.shell
 
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -18,6 +23,18 @@ import kotlinx.coroutines.flow.StateFlow
 object ShellNavBus {
 
     private val mutableStack = MutableStateFlow<List<ShellPage>>(emptyList())
+
+    /** 页面顶栏动作槽（双层顶栏挂账收口：子页面动作并壳顶栏 actions）。
+     *  页面在组合期注册、DisposableEffect 卸载清理；壳顶栏 actions 渲染。
+     *  RowScope 便于多按钮排布；null = 当前页无动作。 */
+    var topActions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? by
+        androidx.compose.runtime.mutableStateOf(null)
+        private set
+
+    /** 页面注册顶栏动作（组合期经 SideEffect 调用）。 */
+    fun registerTopActions(actions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)?) {
+        topActions = actions
+    }
 
     /** 页面栈（compose 侧 `collectAsState` 消费）。 */
     val stack: StateFlow<List<ShellPage>> = mutableStack

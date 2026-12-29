@@ -28,7 +28,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -501,7 +500,7 @@ private fun NodeItem(
                 }
                 Spacer(Modifier.width(6.dp))
                 // 挂载/卸载开关（破坏性操作与高频开关之间留间距，防误触）。
-                Switch(checked = ep.enabled, onCheckedChange = onToggleMounted)
+                com.zzh.goodhub.ui.primitives.MiniSwitch(checked = ep.enabled, onCheckedChange = onToggleMounted)
             }
             // 展开区：仅展示端点遥测；编辑表单收敛段级共用（editingId → ServerEndpointForm）。
             if (expanded) {

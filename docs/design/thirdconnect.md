@@ -118,6 +118,8 @@ GoodHub 经 `PackageManager.queryIntentServices(...)` 扫描匹配 Action 的服
 
 Binder 侧经 `Binder.getCallingUid()` 验真——同签名私有生态（`<permission protectionLevel="signature">`）零弹窗；开放第三方时，首次接入弹信任卡片（包名 + 签名 SHA-256），确认后入白名单。信任分级的完整接入规范 SSOT = [`local-plugin-access-trust.md`](./local-plugin-access-trust.md)。
 
+**定义权归属（钉死，2026-12-28 治理拍板）**：`com.zzh.goodhub.permission.MCP_SERVER` 的 `<permission>` 定义声明唯一归本宿主（goodhub）单源持有；所有插件仓（goodshare/shiguang/goodTools/SDK sample）一律纯 `<uses-permission>` 引用、服务护门 `android:permission=` 语义不变（护门只要求权限有定义，不要求护门方是定义主）。反例：同名 signature 权限多定义主装机/更新必撞 `INSTALL_FAILED_DUPLICATE_PERMISSION`（2026-12-28 两次实证——shiguang 成定义主后 goodshare 更新被拒、goodTools 被迫降引用方）。实证细节见 goodshare 仓 `docs/design/mcp-permission-ownership.md` §4。
+
 #### 1.2.7 接入 SDK 契约约束（对齐 TC14 / §11）
 
 > 通用接入 SDK（`goodhub-mcp-plugin-core`，TC14 / §11）把本节的 AIDL/路由/Schema/1MB/异常细节对第三方开发者透明化。以下四条是 SDK 实现**必须满足**的契约红线，与主机侧职责边界钉死：

@@ -17,13 +17,21 @@
     <!-- 电池优化白名单（G4 遗留项，2026-10-23）：未加白名单时息屏进 Doze 会限网
          → PC 侧表现为「过段时间连接掉了」；宿主在网关设置页提供跳转入口。 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- TC 本地插件鉴权（thirdconnect §1.2.6）：goodshare 侧 Service 已挂 signature
-         权限，宿主须声明同名权限才可 bind；两包须同签名同批出包，否则 SecurityException -->
+    <!-- TC 本地插件鉴权（thirdconnect §1.2.6）：定义权归属（2026-12-28 治理拍板，
+         SSOT=goodshare docs/design/mcp-permission-ownership.md）——MCP_SERVER 的 <permission>
+         定义唯一归本宿主单源持有；插件仓（goodshare/shiguang/goodTools/SDK sample）一律纯
+         <uses-permission> 引用、服务护门 android:permission= 语义不变。同名 signature 权限
+         多定义主必撞 INSTALL_FAILED_DUPLICATE_PERMISSION（2026-12-28 两次实证）。两 app 同签名
+         （同机 debug keystore / 同 release keystore 族）即获 signature 授权。 -->
+    <permission
+        android:name="com.zzh.goodhub.permission.MCP_SERVER"
+        android:protectionLevel="signature" />
     <uses-permission android:name="com.zzh.goodhub.permission.MCP_SERVER" />
     <!-- 应用内自更新（self-update epic）：拉起系统安装器（Android 8+ 首次引导「安装未知应用」授权） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
         android:name=".GoodhubApplication"
+        android:enableOnBackInvokedCallback="true"
         android:label="拾圆"
         android:icon="@mipmap/ic_launcher">
         <!-- P5｜4 构建链 Gradle-only + P5｜6 双轨切流：Flutter 宿主（MainActivity/

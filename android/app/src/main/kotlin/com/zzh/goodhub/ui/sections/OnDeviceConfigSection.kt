@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -117,7 +117,8 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
         Column(Modifier.padding(12.dp)) {
             Text(
                 text = "端侧模型配置",
-                style = TextStyle(fontSize = Fsz.telemetry, color = t.l2Accent),
+                // ui-design §1：结构标题禁装饰性用色——l2Accent 只留真警示。
+                style = TextStyle(fontSize = Fsz.telemetry, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface),
             )
             Spacer(Modifier.height(4.dp))
             if (gateOverride != null) {
@@ -125,16 +126,16 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                 // 本组只剩路由偏好。
                 Text(
                     text = "端侧启用偏好（用户覆盖）",
-                    style = TextStyle(fontSize = Fsz.telemetry, color = t.l2Accent),
+                    style = TextStyle(fontSize = Fsz.telemetry, color = MaterialTheme.colorScheme.onSurfaceVariant),
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "优先使用端侧（云端可用也走端侧）",
                         modifier = Modifier.weight(1f),
-                        style = TextStyle(fontSize = Fsz.note, color = t.l1Info),
+                        style = TextStyle(fontSize = Fsz.note, color = MaterialTheme.colorScheme.onSurface),
                     )
-                    Switch(
+                    com.zzh.goodhub.ui.primitives.MiniSwitch(
                         checked = gateOverride!!.preferOnDevice,
                         onCheckedChange = { v ->
                             scope.launch {
@@ -153,31 +154,23 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
             Column {
                 Text(
                     text = "端侧驻留策略",
-                    style = TextStyle(fontSize = Fsz.note, color = t.l1Info),
+                    style = TextStyle(fontSize = Fsz.note, color = MaterialTheme.colorScheme.onSurfaceVariant),
                 )
                 Spacer(Modifier.height(8.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    ResidencyStrategyUi.entries.forEach { s ->
-                        SegmentedButton(
-                            selected = residency == s,
-                            onClick = {
-                                if (s != residency) {
-                                    scope.launch {
-                                        source?.setResidencyStrategy(s)
-                                        residency = s
-                                        onFlash("驻留策略已更新：${s.label}")
-                                    }
-                                }
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = s.ordinal,
-                                count = ResidencyStrategyUi.entries.size,
-                            ),
-                        ) {
-                            Text(s.label, style = TextStyle(fontSize = Fsz.note))
+                com.zzh.goodhub.ui.primitives.ConsoleSegmentedRow(
+                    options = ResidencyStrategyUi.entries.toList(),
+                    selected = residency,
+                    onSelect = { s ->
+                        if (s != residency) {
+                            scope.launch {
+                                source?.setResidencyStrategy(s)
+                                residency = s
+                                onFlash("驻留策略已更新：${s.label}")
+                            }
                         }
-                    }
-                }
+                    },
+                    label = { it.label },
+                )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = residency.description,
@@ -195,7 +188,7 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                 Column {
                     Text(
                         text = "运行库 · GenieX 引擎（高通 NPU 档）",
-                        style = TextStyle(fontSize = Fsz.telemetry, color = t.l2Accent),
+                        style = TextStyle(fontSize = Fsz.telemetry, color = MaterialTheme.colorScheme.onSurfaceVariant),
                     )
                     Spacer(Modifier.height(4.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -214,7 +207,7 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                             style = TextStyle(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = Fsz.telemetrySm,
-                                color = t.l1Info,
+                                color = t.terminalMuted,
                             ),
                         )
                         if (st.installed) {
@@ -255,7 +248,7 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                 Column {
                     Text(
                         text = "运行库 · LiteRT-LM 引擎（NPU 档）",
-                        style = TextStyle(fontSize = Fsz.telemetry, color = t.l2Accent),
+                        style = TextStyle(fontSize = Fsz.telemetry, color = MaterialTheme.colorScheme.onSurfaceVariant),
                     )
                     Spacer(Modifier.height(4.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -276,7 +269,7 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                             style = TextStyle(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = Fsz.telemetrySm,
-                                color = t.l1Info,
+                                color = t.terminalMuted,
                             ),
                         )
                         if (st.supported && st.registered && !st.installed && pct == null) {
@@ -332,14 +325,14 @@ fun OnDeviceConfigSection(onFlash: (String) -> Unit, source: OnDeviceConfigUiSou
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = "夜间算力批处理",
-                        style = TextStyle(fontSize = Fsz.body, color = t.l2Accent),
+                        style = TextStyle(fontSize = Fsz.body, color = MaterialTheme.colorScheme.onSurface),
                     )
                     Text(
                         text = "充电且空闲时批量处理积压的端侧任务",
                         style = TextStyle(fontSize = Fsz.note, color = t.terminalMuted),
                     )
                 }
-                Switch(
+                com.zzh.goodhub.ui.primitives.MiniSwitch(
                     checked = nightlyBatch ?: false,
                     onCheckedChange = { v ->
                         scope.launch {

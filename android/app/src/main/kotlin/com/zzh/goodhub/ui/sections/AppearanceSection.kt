@@ -43,24 +43,14 @@ fun AppearanceSection() {
                 style = TextStyle(fontSize = Fsz.note),
             )
             Spacer(Modifier.height(10.dp))
-            // 三态主题分段选择器（控制台中性主色，无大圆角胶囊开关——
-            // 符合 ui-design §3.3 开关质感）。
-            androidx.compose.material3.SingleChoiceSegmentedButtonRow(
-                Modifier.fillMaxWidth(),
-            ) {
-                AppTheme.entries.forEach { theme ->
-                    SegmentedButton(
-                        selected = current == theme,
-                        onClick = { AppThemeController.set(context, theme) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = theme.ordinal,
-                            count = AppTheme.entries.size,
-                        ),
-                    ) {
-                        Text(theme.label)
-                    }
-                }
-            }
+            // 三态主题分段选择器（ConsoleSegmented：明度反转选中态 + 8dp 圆角，
+            // ui-design §5 按钮档）。
+            com.zzh.goodhub.ui.primitives.ConsoleSegmentedRow(
+                options = AppTheme.entries.toList(),
+                selected = current,
+                onSelect = { AppThemeController.set(context, it) },
+                label = { it.label },
+            )
         }
     }
 }

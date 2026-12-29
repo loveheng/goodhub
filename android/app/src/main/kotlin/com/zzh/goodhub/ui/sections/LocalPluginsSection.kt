@@ -22,7 +22,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -316,7 +315,7 @@ private fun LocalPluginItem(
                     Spacer(Modifier.height(4.dp))
                     // 状态行：挂载开关 + 默认私有 pill + 信任态（放不下自动换行）。
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = enabled, onCheckedChange = onToggle)
+                        com.zzh.goodhub.ui.primitives.MiniSwitch(checked = enabled, onCheckedChange = onToggle)
                         Text(
                             text = if (enabled) "已挂载（自动）" else "已停用",
                             style = TextStyle(

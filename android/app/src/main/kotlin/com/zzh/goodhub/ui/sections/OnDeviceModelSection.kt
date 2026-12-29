@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -130,7 +131,7 @@ fun OnDeviceModelSection(source: OnDeviceModelUiSource?, onFlash: ((String) -> U
         Column(Modifier.padding(12.dp)) {
             Text(
                 text = "端侧模型",
-                style = TextStyle(fontSize = Fsz.telemetry, color = t.l2Accent),
+                style = TextStyle(fontSize = Fsz.telemetry, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface),
             )
             Spacer(Modifier.height(4.dp))
             // 已装模型（注册表，身份唯一源）；导入入口同段（整段迁入资源中心

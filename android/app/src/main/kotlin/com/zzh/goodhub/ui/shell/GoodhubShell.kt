@@ -188,6 +188,8 @@ fun GoodhubShell(
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                             }
                         },
+                        // 页面动作槽：子页经 ShellNavBus 注册（双层顶栏挂账收口）。
+                        actions = { ShellNavBus.topActions?.invoke(this) },
                     )
                 }
             },

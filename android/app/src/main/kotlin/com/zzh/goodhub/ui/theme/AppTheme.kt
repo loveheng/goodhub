@@ -82,7 +82,9 @@ private const val SURFACE_LIGHT = 0xFFF8FAFC
 // surfaceContainerLowest：暗 = 纯底色；亮/暖 = 纯白（对位旧 app_theme.dart surfaceLowest）。
 private const val SURFACE_LOWEST_DARK = 0xFF09090B
 private const val SURFACE_LOWEST_LIGHT = 0xFFFFFFFF
-private const val SURFACE_LOW_DARK = 0xFF18181B
+// surfaceLow 暗色档 2026-12-28 轮廓补强：#18181B → #1A1A1E——纯黑底上卡面几乎无
+// 分离，提一档亮度配合 hairline 让卡片轮廓可辨（ui-design §1 底色表随迁）。
+private const val SURFACE_LOW_DARK = 0xFF1A1A1E
 private const val SURFACE_LOW_WARM = 0xFFF5EFE6
 private const val SURFACE_LOW_LIGHT = 0xFFF1F5F9
 private const val SURFACE_HIGH_DARK = 0xFF27272A

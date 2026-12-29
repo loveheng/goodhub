@@ -69,13 +69,13 @@ updated: 2026-10-14
 
 ## 3. 私有插件接入清单（goodshare 等同签名生态）
 
-1. **声明权限（插件侧）**：插件自声明 `<permission android:name="com.zzh.goodhub.permission.MCP_SERVER" android:protectionLevel="signature" />` 并在 Service 上 `android:permission=...`（宿主**只请求不自声明**，#9 §3）。
+1. **声明权限（插件侧）**：插件**不声明 `<permission>` 定义**（定义权唯一归宿主 goodhub 单源，2026-12-28 治理拍板，SSOT=goodshare `docs/design/mcp-permission-ownership.md`），仅声明 `<uses-permission android:name="com.zzh.goodhub.permission.MCP_SERVER" />` 引用，并在 Service 上 `android:permission=...`（护门语义不变——护门只要求权限有定义，不要求护门方是定义主）。反例：同名 signature 权限多定义主必撞 `INSTALL_FAILED_DUPLICATE_PERMISSION`（2026-12-28 两次实证）。
 2. **声明 Service**：`exported="true"` + `action="com.zzh.goodhub.action.MCP_SERVER"` + meta-data `SERVER_ID` / `SERVER_TITLE`（thirdconnect §1.2.1）。
 3. **实现 AIDL 契约**：`IMcpChannel` / `IMcpCallback` 按 thirdconnect §1.2.2（建议走 `goodhub-mcp-plugin-core` SDK，独立仓 `loveheng/goodhub-mcp-sdk`，Maven 坐标 `com.zzh.goodhub.mcp:goodhub-mcp-plugin-core`，§11）；遵守 §1.2.3 Binder 红线（离主线程、<512KB、长任务 `_async`、`mcp-blob://`）。
 4. **签名一致**：用与 GoodHub 相同的签名证书打包——同签名判定即由此而来，无任何额外代码。
 5. 安装即被自动发现、零弹窗挂载；Release 不暴露任何 HTTP 端口。
 
-> CI 门禁：`test/mcp/local_plugin_manifest_gate_test.dart` 锁宿主 Manifest 前置（`<uses-permission>` + `<queries>` 声明、不自声明 `<permission>`）——误删即红灯，防止真机 e2e 才晚失败。
+> CI 门禁：原 `test/mcp/local_plugin_manifest_gate_test.dart`（Flutter 期 Dart 测试）已随 Flutter 面退役移除。门禁断言按 2026-12-28 治理拍板翻转——**宿主**（goodhub）须声明 `<permission>` 定义 + `<uses-permission>` 引用双声明；**插件侧**（goodshare 等）纯 `<uses-permission>` 引用、禁声明 `<permission>` 定义。native 侧门禁落地待建（建议入各仓 manifest 形态机检脚本）。
 
 ## 4. 第三方插件接入清单
 
