@@ -61,6 +61,7 @@ object GatewayConsentBridge {
         val id = System.currentTimeMillis().toInt()
         val future = CompletableFuture<GateDecision>()
         pending[id] = future
+        Log.d(TAG, "L2 请求登记 reqId=$id tool=$toolName pending=${pending.size}")
         postConsentNotification(context, id, toolName, argumentsJson)
         return id to future
     }

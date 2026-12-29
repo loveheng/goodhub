@@ -197,3 +197,6 @@ last-merge: 2026-11-20
 - [on-device] Android `http.get().bodyBytes` 大文件下载截断条目：待补回归段（归并门禁=四段齐备，回归钉待补后入「端侧 / 资产与构建」节）
 
 
+
+- [emulator-qa/debug-bridge] dbg `tap_bounds` 点击无效：桥内按 dpr(2.8125) 把 ui-tree 逻辑坐标换算成物理坐标，但本机 AVD pixel35 的 ui-tree bounds 已是物理坐标（wm size 1272x2800 = bounds 最大值），×dpr 后落点出屏（y=6820 > 2800）| 根因：ui-tree bounds 坐标口径与桥内换算假设不符（像素级坐标被二次缩放）| 处置：对该机直接 `adb shell input tap <x> <y>` 原坐标点击，绕过 tap_bounds 换算 | 回归：e2e 手工流程（网关开关 130,2425）实测翻转生效 (Ref: #29 后台全屏路 e2e)
+- [gateway/L2] 后台/息屏 L2 全屏呼叫不弹卡：FSI 通知被 ROM 拒投（appops `USE_FULL_SCREEN_INTENT` 默认 reject + `POST_NOTIFICATIONS` 未授权）| 根因：Android 13+ 通知权限与 Android 14+ FSI appop 双闸，缺一全屏呼叫静默不拉起 | 处置：`pm grant android.permission.POST_NOTIFICATIONS` + `appops set <pkg> USE_FULL_SCREEN_INTENT allow` | 回归：模拟器息屏 FSI 拉起 L2AlertActivity 实测（2026-12-29）(Ref: #29 后台全屏路 e2e)

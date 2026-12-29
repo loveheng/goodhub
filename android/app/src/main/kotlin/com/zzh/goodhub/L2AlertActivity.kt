@@ -34,15 +34,39 @@ class L2AlertActivity : Activity() {
     private var reqId = -1
     private var wakeLock: PowerManager.WakeLock? = null
     private var timer: CountDownTimer? = null
+    private var dialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        reqId = intent.getIntExtra(GatewayConsentBridge.EXTRA_REQ_ID, -1)
-        val toolName = intent.getStringExtra(GatewayConsentBridge.EXTRA_TOOL) ?: ""
-        val argsJson = intent.getStringExtra(GatewayConsentBridge.EXTRA_ARGS) ?: "{}"
+        Log.d(TAG, "L2 卡面 onCreate reqId=${intent.getIntExtra(GatewayConsentBridge.EXTRA_REQ_ID, -1)}")
 
         wakeScreen()
         vibrate()
+        showCard(intent)
+    }
+
+    /// 单实例复用（LAUNCH_SINGLE_INSTANCE）：FSI 对同一待决活动的新请求经
+    /// onNewIntent 送达——不消费即丢 extras（卡面停留旧工具，裁决落孤儿 reqId，
+    /// 新待决只能等 50s 超时 fail-closed）。此处作废旧卡（显式拒绝收口）并换装新卡。
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val oldReqId = reqId
+        dialog?.dismiss()
+        dialog = null
+        timer?.cancel()
+        if (oldReqId != -1 && oldReqId != reqId(intent)) {
+            GatewayConsentBridge.resolve(oldReqId, approved = false, remember = false, reason = "被新 L2 请求顶替")
+        }
+        showCard(intent)
+    }
+
+    private fun reqId(intent: Intent): Int = intent.getIntExtra(GatewayConsentBridge.EXTRA_REQ_ID, -1)
+
+    private fun showCard(launchIntent: Intent) {
+        reqId = launchIntent.getIntExtra(GatewayConsentBridge.EXTRA_REQ_ID, -1)
+        val toolName = launchIntent.getStringExtra(GatewayConsentBridge.EXTRA_TOOL) ?: ""
+        val argsJson = launchIntent.getStringExtra(GatewayConsentBridge.EXTRA_ARGS) ?: "{}"
 
         val title = TextView(this).apply {
             text = "PC 远程调用确认（L2 写操作）"
@@ -75,7 +99,8 @@ class L2AlertActivity : Activity() {
             addView(remember)
         }
 
-        AlertDialog.Builder(this)
+        timer?.cancel()
+        dialog = AlertDialog.Builder(this)
             .setView(container)
             .setCancelable(false)
             .setNegativeButton("拒绝") { _, _ -> finishWith(false, false, "用户拒绝") }
